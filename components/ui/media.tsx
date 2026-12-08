@@ -267,7 +267,12 @@ function MediaVideo({ className, ref, src, loader, ...props }: MediaVideoProps) 
       {...props}
       src={loader ? undefined : src}
       controls={false}
-      className={cn("block", className)}
+      className={cn(
+        /* WebKit forces its own controls on when the host app disallows inline
+           playback (some iOS in-app browsers), even without `controls` */
+        "block [&::-webkit-media-controls]:hidden! [&::-webkit-media-controls-start-playback-button]:hidden!",
+        className
+      )}
     />
   )
 }
