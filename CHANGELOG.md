@@ -4,6 +4,15 @@ Changes to the `bobinejs` npm package and the shadcn registry items. The
 registry always serves `main`. The package ships the same source at each
 version below.
 
+## 0.2.3
+
+### Fixed
+
+- `MediaVideo` hides WebKit's built-in video controls. Some iOS in-app
+  browsers, such as X's, disallow inline playback, and WebKit then forces its
+  own controls on even without the `controls` attribute, drawing them over the
+  player's control bar.
+
 ## 0.2.2
 
 ### Fixed
