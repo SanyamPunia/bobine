@@ -1,11 +1,10 @@
 import { cn } from "@/lib/utils"
 import { CONTENT_WIDTH } from "@/lib/constants"
-import type { DocPage } from "@/lib/docs"
 import { DocsPager } from "@/components/site/docs-pager"
 import { PageRail } from "@/components/site/page-rail"
 
 /** One docs page's column: "On this page", the content, then the pager. */
-export function DocsMain({ current, children }: { current: DocPage["href"]; children: React.ReactNode }) {
+export function DocsMain({ current, children }: { current: string; children: React.ReactNode }) {
   return (
     <>
       <PageRail />
