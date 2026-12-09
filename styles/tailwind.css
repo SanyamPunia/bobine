@@ -1,0 +1,17 @@
+/*
+ * Opt-in, for Tailwind CSS 4 projects. Registers the player's resolved
+ * colours, so classes like bg-bobine-scrim/50 work in a composed player. They
+ * read properties that exist on the player root only, so these classes do
+ * nothing outside a player. No @source, no reset.
+ */
+@theme inline {
+  --color-bobine-foreground: var(--_bobine-fg);
+  --color-bobine-surface: var(--_bobine-surface);
+  --color-bobine-muted: var(--_bobine-muted);
+  --color-bobine-border: var(--_bobine-border);
+  --color-bobine-accent: var(--_bobine-accent);
+  --color-bobine-accent-foreground: var(--_bobine-accent-fg);
+  --color-bobine-scrim: var(--_bobine-scrim);
+  --color-bobine-scrim-foreground: var(--_bobine-scrim-fg);
+  --ease-bobine: cubic-bezier(0.22, 1, 0.36, 1);
+}

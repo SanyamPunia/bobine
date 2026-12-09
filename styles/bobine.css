@@ -1,0 +1,1238 @@
+/*
+ * bobine: the player stylesheet. Plain CSS with no reset, scoped to
+ * [data-bobine]. Link it as it is, or import it into a cascade layer from a
+ * Tailwind project so utilities in className win:
+ *   @layer theme, base, bobine, components, utilities;
+ *   @import "bobinejs/bobine.css" layer(bobine);
+ */
+
+/* --------------------------------- Tokens --------------------------------- */
+
+/**
+ * Each public token resolves once, here, into a private property. A host sets
+ * --bobine-* on the player or any ancestor. A theme file sets
+ * --bobine-theme-* on the player, so var(--card) resolves at the player and a
+ * .dark wrapper still re-themes it. A host value wins over a theme value.
+ */
+[data-bobine] {
+  --_bobine-fg: var(--bobine-foreground, var(--bobine-theme-foreground, #0a0a0a));
+  --_bobine-surface: var(--bobine-surface, var(--bobine-theme-surface, #fff));
+  --_bobine-muted: var(--bobine-muted, var(--bobine-theme-muted, color-mix(in oklab, var(--_bobine-fg) 60%, transparent)));
+  --_bobine-border: var(--bobine-border, var(--bobine-theme-border, color-mix(in oklab, var(--_bobine-fg) 12%, transparent)));
+  --_bobine-scrim: var(--bobine-scrim, var(--bobine-theme-scrim, #000));
+  --_bobine-scrim-fg: var(--bobine-scrim-foreground, var(--bobine-theme-scrim-foreground, #fff));
+  --_bobine-track: var(--bobine-track, color-mix(in oklab, currentColor 25%, transparent));
+  --_bobine-radius: var(--bobine-radius, var(--bobine-theme-radius, 0.75rem));
+  --_bobine-mono: var(--bobine-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --_bobine-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* fills follow the text colour unless a host or variant sets an accent */
+  --_bobine-accent: var(--bobine-accent, currentColor);
+  --_bobine-accent-fg: var(--bobine-accent-foreground, var(--_bobine-surface));
+
+  /* tooltips and the seek preview invert their context */
+  --_bobine-tip-bg: var(--_bobine-fg);
+  --_bobine-tip-fg: var(--_bobine-surface);
+
+  position: relative;
+  isolation: isolate;
+  font-family: var(--bobine-font);
+
+  /* no gray tap flash, no long-press callout over the video, and no
+     double-tap-zoom wait before a tap registers */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+/* light-dark() follows the host's color-scheme. Older engines keep light */
+@supports (color: light-dark(white, black)) {
+  [data-bobine] {
+    --_bobine-fg: var(--bobine-foreground, var(--bobine-theme-foreground, light-dark(#0a0a0a, #fafafa)));
+    --_bobine-surface: var(--bobine-surface, var(--bobine-theme-surface, light-dark(#fff, #0a0a0a)));
+  }
+}
+
+/* a part's own display rule would otherwise beat the hidden attribute */
+[data-bobine] [hidden] {
+  display: none !important;
+}
+
+[data-bobine][data-idle] {
+  cursor: none;
+}
+
+/* -------------------------------- Upgrade --------------------------------- */
+
+/**
+ * Until the player takes over, only the media element shows, with the
+ * browser's own controls. Important, so a display utility on a part cannot
+ * show a control that does not work yet.
+ */
+[data-bobine]:not([data-bobine-ready]) > :not(video, audio) {
+  display: none !important;
+}
+
+[data-bobine]:not([data-bobine-ready]) > audio {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+/* WebKit forces its own controls on when the host app disallows inline
+   playback (some iOS in-app browsers), even without `controls` */
+[data-bobine-ready] video::-webkit-media-controls,
+[data-bobine-ready] video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+}
+
+[data-bobine] :is(video, audio) {
+  display: block;
+}
+
+[data-bobine-ready] > audio {
+  display: none;
+}
+
+/* --------------------------------- Button --------------------------------- */
+
+.bobine-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  transition-property: background-color, scale, opacity, color;
+  transition-duration: 150ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+.bobine-button svg {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .bobine-button:hover {
+    background: color-mix(in oklab, currentColor 15%, transparent);
+  }
+}
+
+.bobine-button:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in oklab, currentColor 60%, transparent);
+}
+
+.bobine-button:enabled:active {
+  scale: 0.96;
+}
+
+.bobine-button:disabled {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+/* on touch, an invisible 36px hit area around the 28px button */
+@media (pointer: coarse) {
+  .bobine-button::after {
+    content: "";
+    position: absolute;
+    inset: -0.25rem;
+  }
+}
+
+/* the speed toggle, sized for its longest label */
+.bobine-rate {
+  width: var(--bobine-rate-width, auto);
+  min-width: 1.75rem;
+  padding: 0 0.375rem;
+  font-family: var(--_bobine-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* two icons that cross-fade in one grid cell */
+.bobine-swap {
+  display: grid;
+}
+
+.bobine-swap > * {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  transition-property: opacity, scale, filter;
+  transition-duration: 200ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+.bobine-swap > :not([data-on]) {
+  opacity: 0;
+  scale: 0.5;
+  filter: blur(2px);
+}
+
+/* -------------------------------- Tooltip --------------------------------- */
+
+/**
+ * Hover shows it after a short delay and hides it at once. Keyboard focus
+ * shows it straight away. Touch never shows it, since the hover rule only
+ * applies to pointers that can hover.
+ */
+.bobine-tooltip {
+  position: absolute;
+  bottom: 100%;
+  margin-bottom: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--_bobine-tip-bg);
+  color: var(--_bobine-tip-fg);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1rem;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 0.125rem;
+  transition-property: opacity, translate;
+  transition-duration: 150ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+.bobine-tooltip[data-align="start"] {
+  left: 0;
+}
+
+.bobine-tooltip[data-align="center"] {
+  left: 50%;
+  translate: -50% 0.125rem;
+}
+
+.bobine-tooltip[data-align="end"] {
+  right: 0;
+}
+
+.bobine-tooltip kbd {
+  font-family: var(--_bobine-mono);
+  opacity: 0.6;
+}
+
+@media (hover: hover) {
+  :is(.bobine-button, .bobine-time-toggle):hover > .bobine-tooltip {
+    opacity: 1;
+    translate: 0 0;
+    transition-delay: 300ms;
+  }
+
+  :is(.bobine-button, .bobine-time-toggle):hover > .bobine-tooltip[data-align="center"] {
+    translate: -50% 0;
+  }
+}
+
+:is(.bobine-button, .bobine-time-toggle):focus-visible > .bobine-tooltip {
+  opacity: 1;
+  translate: 0 0;
+}
+
+:is(.bobine-button, .bobine-time-toggle):focus-visible > .bobine-tooltip[data-align="center"] {
+  translate: -50% 0;
+}
+
+.bobine-button[aria-expanded="true"] > .bobine-tooltip {
+  display: none;
+}
+
+/* -------------------------------- Controls -------------------------------- */
+
+/* the bar reveals while the pointer is active, playback is paused, or
+   keyboard focus is inside the player */
+.bobine-controls {
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 0.5rem;
+  transition-property: opacity, translate;
+  transition-duration: 200ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+:is([data-bobine][data-active], [data-bobine][data-paused][data-started], [data-bobine]:has(:focus-visible)) .bobine-controls {
+  pointer-events: auto;
+  opacity: 1;
+  translate: 0 0;
+}
+
+/* -------------------------------- Surface --------------------------------- */
+
+.bobine-surface {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: inherit;
+  outline: none;
+}
+
+.bobine-seek-indicators {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8%;
+  pointer-events: none;
+}
+
+.bobine-seek-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 9999px;
+  font-family: var(--_bobine-mono);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  scale: 0.9;
+  transition-property: opacity, scale;
+  transition-duration: 200ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+.bobine-seek-indicator[data-seek-indicator="forward"] {
+  flex-direction: row-reverse;
+}
+
+.bobine-seek-indicator[data-show] {
+  opacity: 1;
+  scale: 1;
+}
+
+.bobine-seek-indicator svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.bobine-seek-indicator[data-seek-indicator="back"] svg {
+  transform: scaleX(-1);
+}
+
+/* --------------------------------- Sliders -------------------------------- */
+
+.bobine-slider {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: 9999px;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bobine-seek {
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  height: 1.25rem;
+}
+
+/* on touch, an invisible 44px-tall hit area around the 20px bar */
+@media (pointer: coarse) {
+  .bobine-seek::before {
+    content: "";
+    position: absolute;
+    inset: -0.75rem 0;
+  }
+}
+
+.bobine-volume {
+  align-items: center;
+  width: 4rem;
+  height: 1.25rem;
+}
+
+.bobine-volume[aria-orientation="vertical"] {
+  justify-content: center;
+  align-items: stretch;
+  width: 1.25rem;
+  height: 4rem;
+}
+
+.bobine-slider-track {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: var(--_bobine-track);
+  transition: height 150ms var(--_bobine-ease);
+}
+
+[aria-orientation="vertical"] > .bobine-slider-track {
+  width: 0.25rem;
+  height: 100%;
+  transition-property: width;
+}
+
+/* the track thickens while hovered, focused or pressed: the only grab
+   feedback touch has */
+.bobine-slider:is(:hover, :focus-visible, :active) > .bobine-slider-track {
+  height: 0.375rem;
+}
+
+.bobine-slider[aria-orientation="vertical"]:is(:hover, :focus-visible, :active) > .bobine-slider-track {
+  width: 0.375rem;
+  height: 100%;
+}
+
+.bobine-slider-track > [data-buffer],
+.bobine-slider-track > [data-fill] {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transform: scaleX(0);
+}
+
+[aria-orientation="vertical"] > .bobine-slider-track > [data-fill] {
+  transform-origin: bottom;
+  transform: scaleY(0);
+}
+
+.bobine-slider-track > [data-buffer] {
+  background: var(--_bobine-track);
+  transition: transform 300ms var(--_bobine-ease);
+}
+
+.bobine-slider-track > [data-fill] {
+  background: var(--_bobine-accent);
+}
+
+.bobine-slider-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+.bobine-slider:focus-visible > .bobine-slider-ring {
+  box-shadow: 0 0 0 2px color-mix(in oklab, currentColor 60%, transparent);
+}
+
+.bobine-seek-preview {
+  position: absolute;
+  bottom: 100%;
+  margin-bottom: 0.375rem;
+  translate: -50% 0;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.375rem;
+  background: var(--_bobine-tip-bg);
+  color: var(--_bobine-tip-fg);
+  font-family: var(--_bobine-mono);
+  font-size: 11px;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.bobine-seek-preview[hidden] {
+  display: none;
+}
+
+/* the volume popover opens on hover or keyboard focus, never on a click, so
+   the mute button keeps its one job. Fine pointers only: phones set volume
+   with their own buttons, and iOS ignores volume set from the page */
+.bobine-volume-menu {
+  position: relative;
+}
+
+.bobine-volume-popover {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 10;
+  display: none;
+  padding-bottom: 0.5rem;
+  pointer-events: none;
+  opacity: 0;
+  translate: -50% 0.25rem;
+  transition-property: opacity, translate;
+  transition-duration: 150ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+@media (pointer: fine) {
+  .bobine-volume-popover {
+    display: block;
+  }
+}
+
+@media (hover: hover) {
+  .bobine-volume-menu:hover > .bobine-volume-popover {
+    pointer-events: auto;
+    opacity: 1;
+    translate: -50% 0;
+  }
+}
+
+.bobine-volume-menu:has(:focus-visible) > .bobine-volume-popover {
+  pointer-events: auto;
+  opacity: 1;
+  translate: -50% 0;
+}
+
+.bobine-volume-panel {
+  display: flex;
+  justify-content: center;
+  width: 1.75rem;
+  height: 6rem;
+  padding: 0.75rem 0;
+  border-radius: 9999px;
+}
+
+.bobine-volume-panel > .bobine-volume {
+  height: 100%;
+}
+
+/* ---------------------------------- Time ---------------------------------- */
+
+.bobine-time {
+  font-family: var(--_bobine-mono);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bobine-time-toggle {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.125rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  transition: color 150ms var(--_bobine-ease);
+}
+
+.bobine-time-toggle:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in oklab, currentColor 60%, transparent);
+}
+
+/* -------------------------------- Loading --------------------------------- */
+
+@keyframes bobine-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.bobine-loading {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid color-mix(in oklab, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--_bobine-ease);
+}
+
+[data-bobine][data-waiting][data-playing] .bobine-loading {
+  opacity: 1;
+  transition-delay: 300ms;
+  animation: bobine-spin 1s linear infinite;
+}
+
+/* -------------------------------- Captions -------------------------------- */
+
+.bobine-captions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.bobine-captions > span {
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.375rem;
+  white-space: pre-line;
+  text-wrap: balance;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* -------------------------------- Settings -------------------------------- */
+
+.bobine-settings {
+  position: relative;
+}
+
+.bobine-settings-icon {
+  transition: rotate 300ms var(--_bobine-ease);
+}
+
+.bobine-settings[data-open] .bobine-settings-icon {
+  rotate: 90deg;
+}
+
+.bobine-menu {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 12rem;
+  max-height: 18rem;
+  margin-bottom: 0.5rem;
+  border-radius: var(--_bobine-radius);
+  transform-origin: bottom right;
+  transition-property: opacity, translate, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+.bobine-menu[hidden] {
+  display: none;
+}
+
+@starting-style {
+  .bobine-menu {
+    opacity: 0;
+    translate: 0 0.25rem;
+    scale: 0.95;
+  }
+}
+
+.bobine-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  padding: 0.375rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.bobine-menu-list::-webkit-scrollbar {
+  display: none;
+}
+
+.bobine-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.bobine-menu-label {
+  padding: 0.25rem 0.5rem 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  opacity: 0.6;
+}
+
+.bobine-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.bobine-menu-rate,
+.bobine-menu-item {
+  margin: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 150ms var(--_bobine-ease);
+}
+
+.bobine-menu-rate {
+  height: 2rem;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.bobine-menu-rate[aria-checked="true"] {
+  background: color-mix(in oklab, currentColor 15%, transparent);
+}
+
+.bobine-menu-rate:focus-visible {
+  box-shadow: 0 0 0 1px color-mix(in oklab, currentColor 40%, transparent);
+}
+
+.bobine-menu-item {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.375rem 0.5rem;
+  text-align: left;
+}
+
+.bobine-menu-item:focus-visible {
+  background: color-mix(in oklab, currentColor 15%, transparent);
+}
+
+@media (hover: hover) {
+  :is(.bobine-menu-rate, .bobine-menu-item):hover {
+    background: color-mix(in oklab, currentColor 10%, transparent);
+  }
+}
+
+.bobine-menu-item > span {
+  min-width: 0;
+}
+
+.bobine-menu-item svg {
+  flex-shrink: 0;
+  width: 0.875rem;
+  height: 0.875rem;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+.bobine-menu-item[aria-checked="true"] svg {
+  opacity: 1;
+}
+
+/* ---------------------------------- Error --------------------------------- */
+
+.bobine-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+.bobine-error > p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-wrap: pretty;
+}
+
+.bobine-retry {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  box-shadow: 0 0 0 1px color-mix(in oklab, currentColor 25%, transparent);
+  transition-property: background-color, scale;
+  transition-duration: 150ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+.bobine-retry svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+@media (hover: hover) {
+  .bobine-retry:hover {
+    background: color-mix(in oklab, currentColor 10%, transparent);
+  }
+}
+
+.bobine-retry:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in oklab, currentColor 60%, transparent);
+}
+
+.bobine-retry:active {
+  scale: 0.96;
+}
+
+/* ---------------------------------- Icons --------------------------------- */
+
+.bobine-icon-fade {
+  transform-origin: 11px 12px;
+  transition-property: opacity, transform;
+  transition-duration: 200ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+svg[data-muted] .bobine-volume-waves,
+svg:not([data-muted]) .bobine-volume-x {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.bobine-captions-fill,
+.bobine-captions-letters {
+  transition: opacity 200ms var(--_bobine-ease);
+}
+
+svg:not([data-active]) .bobine-captions-fill,
+svg[data-active] .bobine-captions-letters {
+  opacity: 0;
+}
+
+/* ============================== Video player ============================== */
+
+[data-bobine="video"] {
+  --_bobine-accent: var(--bobine-accent, var(--_bobine-scrim-fg));
+  --_bobine-tip-bg: var(--_bobine-scrim-fg);
+  --_bobine-tip-fg: var(--_bobine-scrim);
+
+  container: bobine-player / inline-size;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--_bobine-radius);
+  background: var(--_bobine-scrim);
+  color: var(--_bobine-scrim-fg);
+}
+
+[data-bobine="video"][data-fullscreen] {
+  border-radius: 0;
+}
+
+.bobine-fill {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bobine-glass {
+  background: color-mix(in oklab, var(--_bobine-scrim) 70%, transparent);
+  color: var(--_bobine-scrim-fg);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--_bobine-scrim-fg) 10%, transparent);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+
+.bobine-big-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--_bobine-scrim) 40%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+  translate: -50% -50%;
+  transition-property: opacity, scale;
+  transition-duration: 200ms;
+  transition-timing-function: var(--_bobine-ease);
+}
+
+.bobine-big-play svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+[data-bobine][data-started] .bobine-big-play {
+  opacity: 0;
+  scale: 0.75;
+}
+
+.bobine-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.bobine-gradient {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 6rem;
+  background: linear-gradient(to top, color-mix(in oklab, var(--_bobine-scrim) 60%, transparent), transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--_bobine-ease);
+}
+
+:is([data-bobine][data-active], [data-bobine][data-paused][data-started], [data-bobine]:has(:focus-visible)) .bobine-gradient {
+  opacity: 1;
+}
+
+[data-bobine="video"] .bobine-captions {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  left: 1rem;
+  font-size: 0.75rem;
+  line-height: 1.375;
+  transition: translate 200ms var(--_bobine-ease);
+}
+
+[data-bobine="video"] .bobine-captions > span {
+  background: color-mix(in oklab, var(--_bobine-scrim) 75%, transparent);
+  color: var(--_bobine-scrim-fg);
+}
+
+/* sized by the player, not the viewport, so a small player keeps its cues */
+@container bobine-player (min-width: 20rem) {
+  [data-bobine="video"] .bobine-captions {
+    font-size: 0.875rem;
+  }
+}
+
+@container bobine-player (min-width: 42rem) {
+  [data-bobine="video"] .bobine-captions {
+    font-size: 1rem;
+  }
+}
+
+:is([data-bobine][data-active], [data-bobine][data-paused][data-started], [data-bobine]:has(:focus-visible)) .bobine-captions {
+  translate: 0 -2.5rem;
+}
+
+[data-bobine="video"] > .bobine-controls {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  left: 0.5rem;
+  gap: 0.25rem;
+  height: 2.25rem;
+  padding: 0 0.25rem;
+}
+
+[data-bobine="video"] .bobine-controls .bobine-seek {
+  margin: 0 0.5rem;
+}
+
+[data-bobine="video"] .bobine-controls > .bobine-time {
+  display: none;
+  min-width: 2.5rem;
+  text-align: right;
+  color: color-mix(in oklab, var(--_bobine-scrim-fg) 80%, transparent);
+}
+
+[data-bobine="video"] .bobine-controls .bobine-pip {
+  display: none;
+}
+
+/* below 20rem the seek bar needs the room more than the time label */
+@container bobine-player (min-width: 20rem) {
+  [data-bobine="video"] .bobine-controls > .bobine-time {
+    display: inline;
+  }
+}
+
+/* picture in picture only where the bar has room for it */
+@container bobine-player (min-width: 24rem) {
+  [data-bobine="video"] .bobine-controls .bobine-pip {
+    display: inline-grid;
+  }
+}
+
+[data-bobine="video"] .bobine-error {
+  position: absolute;
+  inset: 0;
+  padding: 0 1.5rem;
+  background: color-mix(in oklab, var(--_bobine-scrim) 85%, transparent);
+  color: var(--_bobine-scrim-fg);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+/* ============================== Audio player ============================== */
+
+[data-bobine="audio"] {
+  --_bobine-accent: var(--bobine-accent, var(--bobine-theme-accent, var(--_bobine-fg)));
+  --_bobine-accent-fg: var(--bobine-accent-foreground, var(--bobine-theme-accent-foreground, var(--_bobine-surface)));
+
+  container: bobine-audio / inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  width: 100%;
+  padding: 0.625rem 0.75rem 0.625rem 0.625rem;
+  border: 1px solid var(--_bobine-border);
+  border-radius: var(--_bobine-radius);
+  background: var(--_bobine-surface);
+  color: var(--_bobine-fg);
+  box-sizing: border-box;
+}
+
+.bobine-audio-lead {
+  display: flex;
+  align-items: center;
+}
+
+.bobine-audio-lead > span {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.bobine-artwork {
+  position: relative;
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--_bobine-fg) 8%, transparent);
+  transition: scale 150ms var(--_bobine-ease);
+}
+
+/* the tile presses as one piece. Scaling the button alone pulled its scrim in
+   from the edges and bared a band of the image */
+.bobine-artwork:has(button:enabled:active) {
+  scale: 0.96;
+}
+
+.bobine-artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  outline: 1px solid color-mix(in oklab, var(--_bobine-fg) 10%, transparent);
+  outline-offset: -1px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bobine-artwork .bobine-button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--_bobine-scrim) 15%, transparent);
+  color: var(--_bobine-scrim-fg);
+}
+
+.bobine-artwork .bobine-button:enabled:active {
+  scale: 1;
+}
+
+.bobine-artwork .bobine-button svg {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.05));
+}
+
+.bobine-artwork .bobine-button:focus-visible,
+[data-bobine][data-playing] .bobine-artwork .bobine-button {
+  background: color-mix(in oklab, var(--_bobine-scrim) 35%, transparent);
+}
+
+@media (hover: hover) {
+  .bobine-artwork .bobine-button:hover {
+    background: color-mix(in oklab, var(--_bobine-scrim) 35%, transparent);
+  }
+}
+
+.bobine-audio-play {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 9999px;
+  background: var(--_bobine-accent);
+  color: var(--_bobine-accent-fg);
+}
+
+@media (hover: hover) {
+  .bobine-button.bobine-audio-play:hover {
+    background: color-mix(in oklab, var(--_bobine-accent) 90%, transparent);
+  }
+}
+
+.bobine-audio-lead .bobine-loading {
+  position: absolute;
+}
+
+.bobine-artwork ~ .bobine-loading {
+  inset: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: auto;
+  color: var(--_bobine-surface);
+}
+
+.bobine-audio-play ~ .bobine-loading {
+  inset: -0.25rem;
+  width: auto;
+  height: auto;
+  border-color: color-mix(in oklab, var(--_bobine-fg) 15%, transparent);
+  border-top-color: var(--_bobine-fg);
+}
+
+.bobine-audio-info {
+  grid-column-start: 2;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  align-self: end;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.bobine-audio-info > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bobine-audio-title {
+  font-weight: 500;
+}
+
+/* the description gives way first */
+.bobine-audio-description {
+  flex-shrink: 4;
+  min-width: 3rem;
+  color: var(--_bobine-muted);
+}
+
+.bobine-audio-row {
+  grid-column-start: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--_bobine-muted);
+}
+
+.bobine-audio-row .bobine-seek {
+  color: var(--_bobine-fg);
+}
+
+.bobine-audio-row .bobine-time {
+  min-width: 2.25rem;
+}
+
+.bobine-audio-row .bobine-time:last-child {
+  text-align: right;
+}
+
+.bobine-audio-end {
+  grid-column-start: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.bobine-audio-end .bobine-button {
+  color: var(--_bobine-muted);
+}
+
+@media (hover: hover) {
+  .bobine-audio-end .bobine-button:hover {
+    color: var(--_bobine-fg);
+  }
+}
+
+.bobine-audio-end .bobine-volume-panel {
+  background: var(--_bobine-surface);
+  color: var(--_bobine-fg);
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 0 0 1px var(--_bobine-border);
+}
+
+/* with a title, the info stacks over the seek row and the controls span both */
+[data-bobine="audio"][data-has-info] > .bobine-audio-lead,
+[data-bobine="audio"][data-has-info] > .bobine-audio-end {
+  grid-row: 1 / span 2;
+}
+
+[data-bobine="audio"][data-has-info] > .bobine-audio-row {
+  grid-row-start: 2;
+  align-self: start;
+}
+
+/* below 24rem the controls take the first row, then the title and the seek
+   row each get the full width */
+@container bobine-audio (max-width: 24rem) {
+  [data-bobine="audio"][data-has-info] > .bobine-audio-lead,
+  [data-bobine="audio"][data-has-info] > .bobine-audio-end {
+    grid-row: 1 / span 1;
+  }
+
+  [data-bobine="audio"][data-has-info] > .bobine-audio-info {
+    grid-column: 1 / -1;
+    grid-row-start: 2;
+    padding-top: 0.25rem;
+  }
+
+  [data-bobine="audio"][data-has-info] > .bobine-audio-row {
+    grid-column: 1 / -1;
+    grid-row-start: 3;
+  }
+}
+
+[data-bobine="audio"] .bobine-error {
+  position: absolute;
+  inset: 0;
+  flex-direction: row;
+  gap: 1rem;
+  padding: 0 1rem;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--_bobine-surface) 95%, transparent);
+  color: var(--_bobine-fg);
+}
+
+/* ----------------------------- Reduced motion ----------------------------- */
+
+/* every transition and animation stops. The spinner shows as a still ring */
+@media (prefers-reduced-motion: reduce) {
+  [data-bobine],
+  [data-bobine] *,
+  [data-bobine] *::before,
+  [data-bobine] *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation: none !important;
+  }
+
+  [data-bobine] .bobine-button:enabled:active,
+  [data-bobine] .bobine-retry:active,
+  [data-bobine] .bobine-artwork:has(button:enabled:active) {
+    scale: none;
+  }
+}
