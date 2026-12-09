@@ -53,6 +53,11 @@ export default function Page() {
         <CodeBlock code={usage.themeScope} />
         <CodeBlock label="globals.css" code={usage.themeLight} />
       </Section>
+
+      <Section id={s.labels.id} title={s.labels.title} description={s.labels.description}>
+        <CodeBlock code={usage.labels} />
+        <CodeBlock label="index.html" code={usage.htmlLabels} />
+      </Section>
     </DocsMain>
   )
 }

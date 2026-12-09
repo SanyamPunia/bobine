@@ -66,9 +66,22 @@ Run everything from the repository root unless a step says otherwise.
    pnpm test
    pnpm registry:build
    pnpm package:build
+   pnpm fixtures
    ```
 
-5. **Check what will be published.** The list should hold only `dist/`,
+   `package:build` also runs publint and attw. `pnpm fixtures` installs the
+   packed tarball into a static page, React 18 with Vite, React 19 with
+   Next.js and an npm workspace capped at React 18, then checks each one in
+   Chromium. It needs ffmpeg.
+
+   Before a release that touches the player, check these on an iPhone,
+   because Playwright cannot: full screen falls back to
+   `webkitEnterFullscreen`, no native controls show over the player in the X
+   in-app browser, and a tap plays, a tap while playing shows the controls,
+   and the next tap pauses.
+
+5. **Check what will be published.** The list should hold only `dist/`
+   (the JS entries, `bobine.css`, `tailwind.css` and `themes/`),
    `README.md`, `LICENSE` and `package.json`, with no source files or `.env`.
 
    ```bash

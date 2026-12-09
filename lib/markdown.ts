@@ -35,9 +35,9 @@ const propsTable = (component: string, props: readonly Prop[]) =>
     ].join("\n"),
   ].join("\n\n")
 
-export const WHEN_TO_USE = `Use bobine when a React app needs a video or audio player that keeps the native element's props, matches the app's shadcn theme, and lives in the repo as editable source. It covers MP4, WebM, MP3, captions (WebVTT), picture-in-picture, fullscreen, keyboard shortcuts and HLS streams through hls.js.
+export const WHEN_TO_USE = `Use bobine when an app needs a video or audio player that keeps the native element's props and matches the app's theme. In React it lives in the repo as editable source or installs as bobinejs/react. A page without React uses the <bobine-video> and <bobine-audio> elements from bobinejs/element. It covers MP4, WebM, MP3, captions (WebVTT), picture-in-picture, fullscreen, keyboard shortcuts, localized labels and HLS streams through hls.js.
 
-Do not use bobine for a non-React app, for DRM-protected streams (bobine sets up no DRM), or for a video editor or timeline. Use the framework-agnostic core in bobinejs/core when you need the player state without React.`
+Do not use bobine for DRM-protected streams (bobine sets up no DRM), or for a video editor or timeline. Use the core in bobinejs when you need the player state without any UI.`
 
 /** One block per docs section, keyed like `sections` in lib/docs.ts. */
 function sectionMarkdown(origin: string): Record<SectionId, string[]> {
@@ -47,6 +47,8 @@ function sectionMarkdown(origin: string): Record<SectionId, string[]> {
     video: [`## ${s.video.title}`, s.video.description, fence(usage.video)],
     audio: [`## ${s.audio.title}`, s.audio.description, fence(cmd.audio, "bash"), fence(usage.audio)],
     package: [`## ${s.package.title}`, s.package.description, fence(cmd.package, "bash"), fence(usage.package)],
+    html: [`## ${s.html.title}`, s.html.description, fence(usage.html, "html")],
+    labels: [`## ${s.labels.title}`, s.labels.description, fence(usage.labels), fence(usage.htmlLabels, "html")],
     agents: [
       `## ${s.agents.title}`,
       s.agents.description,
@@ -81,7 +83,13 @@ export function docPageMarkdown(page: DocPage, origin: string): string {
   const blocks = sectionMarkdown(origin)
   const lead =
     page.href === "/docs"
-      ? [`> Swap \`<video>\` for \`<VideoPlayer>\`. ${intro.lede}`, `## Install`, fence(installCommands(`${origin}/r`).video, "bash"), intro.requires]
+      ? [
+          `> Swap \`<video>\` for \`<VideoPlayer>\`. ${intro.lede}`,
+          `## Install`,
+          fence(installCommands(`${origin}/r`).video, "bash"),
+          intro.requires,
+          fence(usage.styles, "css"),
+        ]
       : [`> ${page.description}`]
   const others = docPages
     .filter((p) => p.href !== page.href)
@@ -102,6 +110,7 @@ export function docsMarkdown(origin: string): string {
       `## Install`,
       fence(installCommands(`${origin}/r`).video, "bash"),
       intro.requires,
+      fence(usage.styles, "css"),
       ...docPages.flatMap((page) => [`# ${page.title}`, ...page.sections.flatMap((id) => blocks[id])]),
     ].join("\n\n") + "\n"
   )

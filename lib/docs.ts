@@ -11,7 +11,8 @@ export const intro = {
   /** after "Swap <video> for <VideoPlayer>." */
   lede: "Same props and calmer controls. The shadcn CLI puts the source in your repo, so you own every line.",
   /** under the first install command. Backticks mark inline code. */
-  requires: "Needs React 19, Tailwind CSS 4 and a shadcn project. In a new project, run `npx shadcn@latest init` first.",
+  requires:
+    "Needs React 18 or later and a shadcn project. In a new project, run `npx shadcn@latest init` first. Then add the styles below to your global CSS.",
 }
 
 export const usage = {
@@ -23,6 +24,14 @@ export const usage = {
   tracks={[{ src: "/clip.en.vtt", label: "English", srcLang: "en" }]}
   persistKey="bobine"
 />`,
+  styles: `/* globals.css: the layer order comes first, so Tailwind's
+   utilities beat the player and its reset does not */
+@layer theme, base, bobine, components, utilities;
+
+@import "tailwindcss";
+@import "../styles/bobine.css" layer(bobine);
+@import "../styles/themes/shadcn.css" layer(bobine);
+@import "../styles/tailwind.css";`,
   audio: `import { AudioPlayer } from "@/components/ui/audio-player"
 
 <AudioPlayer src="/episode.mp3" title="Episode 12" description="Field notes" />`,
@@ -41,7 +50,7 @@ export const usage = {
   MediaVolume,
 } from "@/components/ui/media"
 
-<MediaRoot className="aspect-video bg-media-scrim text-media-foreground">
+<MediaRoot className="aspect-video bg-bobine-scrim text-bobine-scrim-foreground">
   <MediaVideo src="/clip.mp4" className="size-full object-cover" />
   <MediaSurface />
   <MediaControls className="absolute inset-x-3 bottom-3 flex-col gap-1">
@@ -74,10 +83,40 @@ export const dashLoader: MediaSourceLoader = (media, src) => {
   const player = attachYourDashPlayer(media, src)
   return () => player.destroy()
 }`,
-  theming: `/* globals.css: constant across light and dark */
-:root {
-  --media-foreground: oklch(1 0 0); /* icons and text over video */
-  --media-scrim: oklch(0 0 0); /* video ground and control glass */
+  html: `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bobinejs@0.3/dist/bobine.css" />
+<script type="module" src="https://cdn.jsdelivr.net/npm/bobinejs@0.3/dist/element.js"></script>
+
+<bobine-video group="films">
+  <video src="/clip.mp4" poster="/clip.jpg" controls playsinline></video>
+</bobine-video>
+
+<bobine-audio heading="Episode 12" description="Field notes" show-speed>
+  <audio src="/episode.mp3" controls></audio>
+</bobine-audio>`,
+  labels: `<VideoPlayer
+  src="/clip.mp4"
+  labels={{
+    play: "播放",
+    pause: "暂停",
+    seekValue: (current, duration) => \`\${current}，共 \${duration}\`,
+  }}
+/>`,
+  htmlLabels: `<bobine-video labels='{"play": "播放", "pause": "暂停", "seekValue": "{current}，共 {duration}"}'>
+  <video src="/clip.mp4" controls playsinline></video>
+</bobine-video>`,
+  theming: `/* the tokens and their light defaults. Set the ones you change,
+   on the player or any ancestor */
+[data-bobine] {
+  --bobine-foreground: #0a0a0a; /* text and icons */
+  --bobine-surface: #fff; /* audio player ground */
+  --bobine-muted: color-mix(in oklab, #0a0a0a 60%, transparent);
+  --bobine-border: color-mix(in oklab, #0a0a0a 12%, transparent);
+  --bobine-accent: currentColor; /* seek and volume fill */
+  --bobine-accent-foreground: #fff;
+  --bobine-scrim: #000; /* video ground and control glass */
+  --bobine-scrim-foreground: #fff; /* icons and text over video */
+  --bobine-radius: 0.75rem;
+  --bobine-font: inherit;
 }`,
   themeScope: `{/* a dark player on a light page */}
 <div className="dark">
@@ -90,21 +129,27 @@ export const dashLoader: MediaSourceLoader = (media, src) => {
 </div>
 
 {/* one token for one player */}
-<AudioPlayer src="/track.mp3" frameClassName="[--primary:oklch(0.55_0.2_260)]" />`,
+<AudioPlayer src="/track.mp3" frameClassName="[--bobine-accent:oklch(0.55_0.2_260)]" />`,
   themeLight: `/* globals.css: shadcn defines the light tokens on :root only */
 :root,
 .light {
   --background: oklch(1 0 0);
   /* the rest of your light tokens */
 }`,
-  package: `/* globals.css */
-@import "tailwindcss";
-@import "bobinejs/styles.css";
+  package: `/* globals.css in a Tailwind project. Without Tailwind,
+   import bobinejs/bobine.css once, anywhere */
+@layer theme, base, bobine, components, utilities;
 
-import { VideoPlayer, AudioPlayer } from "bobinejs"
+@import "tailwindcss";
+@import "bobinejs/bobine.css" layer(bobine);
+@import "bobinejs/themes/shadcn.css" layer(bobine);
+@import "bobinejs/tailwind.css";
+
+import { VideoPlayer, AudioPlayer } from "bobinejs/react"
 /* bobinejs/hls needs hls.js: pnpm add hls.js */
 import { hlsLoader } from "bobinejs/hls"
-import { createMediaStore } from "bobinejs/core"`,
+/* the core, with no framework */
+import { createMediaStore } from "bobinejs"`,
 }
 
 /** One shadcn command per registry item. */
@@ -148,7 +193,19 @@ export const sections = {
     id: "package",
     title: "Or install the package",
     description:
-      "Prefer a dependency over owning the source? The same components ship as bobinejs, with a framework-agnostic core. The players read shadcn theme tokens, so run npx shadcn@latest init first, or define background, foreground, card, muted, popover, primary and border yourself. For HLS, also add hls.js.",
+      "Prefer a dependency over owning the source? The same players ship as bobinejs. bobinejs/react holds the React components and works with React 18 and 19. The stylesheet is plain CSS with no reset. In a Tailwind project, import it into a layer so utilities in className win. The shadcn theme file is optional. Without it the players use their own defaults. For HLS, also add hls.js.",
+  },
+  html: {
+    id: "html",
+    title: "Plain HTML",
+    description:
+      "For a page without React or a bundler, use the custom elements. Wrap your media element and keep controls on it, so it plays before the script loads and without JavaScript. The player removes the native controls when it takes over. Players with the same group pause each other. persist-key, idle-timeout, hotkeys and tooltips work as the React props do. Audio also takes heading, description, artwork and show-speed. With a bundler, import \"bobinejs/element\" once.",
+  },
+  labels: {
+    id: "labels",
+    title: "Labels",
+    description:
+      "Every control label and announcement can change language. In React, pass a labels object. In HTML, pass JSON in the labels attribute, where a function label is a template string with placeholders such as {current}, {duration}, {rate}, {percent}, {seconds}, {number} and {code}. Keys you leave out stay in English.",
   },
   loader: {
     id: "loader",
@@ -160,7 +217,7 @@ export const sections = {
     id: "theming",
     title: "Theming",
     description:
-      "The players read your shadcn theme tokens (background, foreground, muted, primary, border), so they follow your light and dark mode. Video controls use two more tokens that stay the same in both modes. To theme one player apart from the page, set the tokens on an element around it, such as a .dark or .light wrapper. The player keeps your colours, because it reads the same tokens. Requires React 19 and Tailwind CSS 4.",
+      "The players read --bobine-* custom properties. Each has a default, and the defaults follow the page's color-scheme. Set a token on the player or any ancestor to change it. The shadcn theme file maps the tokens onto card, card-foreground, muted-foreground, border, primary and radius, so the players follow your light and dark mode. A token you set yourself wins over the theme file. Video controls sit on the video, so they use the scrim tokens, which stay the same in both modes. To theme one player apart from the page, wrap it in a .dark or .light element.",
   },
   api: {
     id: "api",
@@ -186,7 +243,10 @@ export const sections = {
 } as const
 
 export const parts: readonly (readonly [name: string, description: string])[] = [
-  ["MediaRoot", "Owns the store. Exposes data-paused, data-started, data-waiting, data-idle, data-fullscreen."],
+  [
+    "MediaRoot",
+    "Owns the store. Takes labels and group. Exposes data-paused, data-playing, data-started, data-waiting, data-idle, data-fullscreen.",
+  ],
   ["MediaVideo / MediaAudio", "The native element. Every native prop passes through."],
   ["MediaSurface", "Full-bleed click target. First tap on touch reveals controls."],
   ["MediaControls", "Reveals on pointer activity, pause, or keyboard focus."],
@@ -202,6 +262,7 @@ export const parts: readonly (readonly [name: string, description: string])[] = 
   ["MediaLoading / MediaErrorMessage", "Buffering indicator and a retryable error state."],
   ["useMedia(selector)", "Subscribe to any slice of state. Re-renders only when it changes."],
   ["useMediaStore()", "Imperative access: play, seek, setVolume, setTextTrack and more."],
+  ["useMediaLabels()", "The player's resolved labels, for your own controls."],
 ]
 
 export type SectionId = keyof typeof sections
@@ -217,14 +278,14 @@ export const docPages = [
     md: "/docs.md",
     title: "Getting started",
     description: "Install bobine and swap your first video or audio element.",
-    sections: ["video", "audio", "package", "agents"],
+    sections: ["video", "audio", "package", "html", "agents"],
   },
   {
     href: "/docs/guides",
     md: "/docs/guides.md",
     title: "Guides",
-    description: "Compose your own player, play adaptive streams, write a loader and theme the controls.",
-    sections: ["compose", "streaming", "loader", "theming"],
+    description: "Compose your own player, play adaptive streams, write a loader, theme the controls and translate them.",
+    sections: ["compose", "streaming", "loader", "theming", "labels"],
   },
   {
     href: "/docs/reference",
@@ -270,6 +331,13 @@ export const videoProps: readonly Prop[] = [
   },
   { name: "persistKey", type: "string", description: "Remember volume, mute and speed in localStorage under this key." },
   { name: "tooltips", type: "boolean", description: "Small labels with their shortcut over the controls on hover and focus. On by default." },
+  { name: "labels", type: "Partial<MediaLabels>", description: "Text for every control and announcement. Keys you leave out stay in English." },
+  { name: "group", type: "string", description: "Players with the same group pause each other, so only one plays at a time." },
+  {
+    name: "nativeFallback",
+    type: "boolean",
+    description: "Keep the browser's controls in the server HTML until the player mounts, for pages that must work without JavaScript.",
+  },
 ]
 
 export const audioProps: readonly Prop[] = [
@@ -282,6 +350,9 @@ export const audioProps: readonly Prop[] = [
   { name: "loader", type: "MediaSourceLoader", description: "Same as on VideoPlayer." },
   { name: "metadata", type: "MediaInfo", description: "Overrides the metadata built from title, description and artwork." },
   { name: "persistKey", type: "string", description: "Same as on VideoPlayer." },
+  { name: "labels", type: "Partial<MediaLabels>", description: "Same as on VideoPlayer." },
+  { name: "group", type: "string", description: "Same as on VideoPlayer." },
+  { name: "nativeFallback", type: "boolean", description: "Same as on VideoPlayer." },
 ]
 
 export const SKILL_INSTALL = "npx skills add SanyamPunia/bobine"
@@ -317,7 +388,7 @@ export function agentPrompt(origin: string): string {
   return `Add bobine media players to this React project.
 
 1. Read ${origin}/llms-full.txt for the full bobine docs before you change code.
-2. If the project has no components.json, run npx shadcn@latest init first. bobine needs React 19, Tailwind CSS 4 and shadcn theme tokens.
+2. If the project has no components.json, run npx shadcn@latest init first. bobine needs React 18 or later.
 3. Install the video player with the shadcn CLI:
    ${cmd.video}
    For audio, also run: ${cmd.audio}
@@ -325,5 +396,7 @@ export function agentPrompt(origin: string): string {
 4. Replace each <video controls> element with <VideoPlayer> from "@/components/ui/video-player". Keep src, poster, tracks and the other native props. Remove the controls attribute.
 5. Replace each <audio controls> element with <AudioPlayer> from "@/components/ui/audio-player" in the same way.
 6. For .m3u8 sources, pass loader={hlsLoader} from "@/lib/media-hls" in a client component.
-7. Do not restyle the installed components unless I ask. They use the project's shadcn theme tokens.`
+7. Add the style imports from the docs to the global CSS file: the @layer order line first, then styles/bobine.css and styles/themes/shadcn.css in layer(bobine), then styles/tailwind.css.
+8. Do not restyle the installed components unless I ask. They use the project's shadcn theme tokens through the theme file.
+9. If the project has no React, use the <bobine-video> and <bobine-audio> elements from bobinejs/element instead.`
 }

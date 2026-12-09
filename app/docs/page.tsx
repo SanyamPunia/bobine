@@ -68,6 +68,7 @@ export default function Page() {
           </Demo>
           <CodeBlock prompt code={cmd.video} />
           <InstallNote text={intro.requires} />
+          <CodeBlock label="globals.css" code={usage.styles} />
         </div>
       </header>
 
@@ -92,6 +93,10 @@ export default function Page() {
       <Section id={s.package.id} title={s.package.title} description={s.package.description}>
         <CodeBlock prompt code={cmd.package} />
         <CodeBlock code={usage.package} />
+      </Section>
+
+      <Section id={s.html.id} title={s.html.title} description={s.html.description}>
+        <CodeBlock label="index.html" code={usage.html} />
       </Section>
 
       <Section id={s.agents.id} title={s.agents.title} description={s.agents.description}>

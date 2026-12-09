@@ -4,6 +4,56 @@ Changes to the `bobinejs` npm package and the shadcn registry items. The
 registry always serves `main`. The package ships the same source at each
 version below.
 
+## 0.3.0
+
+The core, the framework adapter and the styles are now separate. A host
+loads only the entry it imports.
+
+### Added
+
+- `bobinejs/element`: the `<bobine-video>` and `<bobine-audio>` custom
+  elements, for pages with no framework and no bundler. The page keeps
+  `controls` on its media element, so the media plays without JavaScript.
+- `labels` on both players and on the elements. Every control label, tooltip
+  and screen reader announcement takes a translation, including the seek
+  slider's `aria-valuetext`.
+- `group` on both players and on the elements. Players in one group pause
+  each other, so only one plays at a time. It works across React and the
+  elements on one page.
+- `nativeFallback` on both players. It keeps the browser's controls in the
+  server HTML until the player mounts.
+- `bobinejs/bobine.css`: precompiled CSS with no reset. Its classes start
+  with `bobine-` and its tokens live on `[data-bobine]`. Theme it with
+  `--bobine-*` custom properties.
+- `bobinejs/themes/shadcn.css` maps the tokens onto shadcn tokens.
+  `bobinejs/tailwind.css` adds the `bobine-*` colour utilities.
+- `useMediaLabels()`, `MediaLabels`, `resolveLabels()` and
+  `labelsFromData()`.
+
+### Changed
+
+- React 18 is supported. `react` and `react-dom` are optional peers, needed
+  only by `bobinejs/react`. Tailwind CSS is no longer a peer.
+- Every React part forwards its ref with `forwardRef`.
+- The registry items copy `bobine.css`, the theme file and the Tailwind
+  utilities, and no longer depend on the shadcn `utils` item.
+
+### Migration from 0.2
+
+| Change | Before | After |
+| --- | --- | --- |
+| React import | `from "bobinejs"` | `from "bobinejs/react"` |
+| Core import | `from "bobinejs/core"` | `from "bobinejs"` |
+| CSS | `@import "bobinejs/styles.css"` after Tailwind | `@layer theme, base, bobine, components, utilities;` first, then `@import "bobinejs/bobine.css" layer(bobine);`, `@import "bobinejs/themes/shadcn.css" layer(bobine);` and `@import "bobinejs/tailwind.css";` |
+| Video tokens | `--media-foreground`, `--media-scrim` | `--bobine-scrim-foreground`, `--bobine-scrim` |
+| Colour utilities | `bg-media-scrim`, `text-media-foreground` | `bg-bobine-scrim`, `text-bobine-scrim-foreground` |
+| `describeMediaError` | English only | Takes an optional `labels` argument |
+| Registry copies | Tailwind class strings | `bobine-*` classes and a copied `bobine.css` |
+
+Props, `data-*` attributes, `data-slot` names, the `group/media` class and
+the keyboard keys do not change. A registry install from 0.2 can run the
+shadcn add command again, then add the style imports to the global CSS file.
+
 ## 0.2.3
 
 ### Fixed
