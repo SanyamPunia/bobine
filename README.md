@@ -4,7 +4,7 @@
 
 <h1>bobine</h1>
 
-<p>Drop-in video and audio players for React.<br>Swap <code>&lt;video&gt;</code> for <code>&lt;VideoPlayer&gt;</code> and keep every native prop.</p>
+<p>Drop-in video and audio players for React and plain HTML.<br>Swap <code>&lt;video&gt;</code> for <code>&lt;VideoPlayer&gt;</code> and keep every native prop.</p>
 
 <p>
   <a href="https://www.npmjs.com/package/bobinejs"><img src="https://img.shields.io/npm/v/bobinejs?style=flat&labelColor=27272a&color=9fb3ea" alt="npm version"></a>
@@ -33,12 +33,14 @@
 - **Source you own.** The shadcn CLI copies the components into your repo. Edit any line.
 - **Keyboard first.** Space, J, K, L, arrows and more, scoped to the focused player.
 - **Adaptive streams.** Add the HLS loader. hls.js loads only when an `.m3u8` source appears.
-- **Your theme.** Styled with your tokens, so it matches your app in light and dark.
+- **Your theme.** Plain CSS with `--bobine-*` tokens and a shadcn mapping, so it matches your app in light and dark.
+- **No framework needed.** `<bobine-video>` and `<bobine-audio>` work in a static page with no bundler.
+- **Any language.** Every label and screen reader announcement takes a translation.
 - **Composable.** Unstyled parts and a selector hook for when the defaults do not fit.
 
 ## Install
 
-Copy the source into your project with the shadcn CLI:
+Copy the source into a React 18 or 19 project with the shadcn CLI:
 
 ```bash
 npx shadcn@latest add https://bobine.fyi/r/video-player.json
@@ -47,14 +49,36 @@ npx shadcn@latest add https://bobine.fyi/r/video-player.json
 | Item | What you get |
 | --- | --- |
 | `video-player` | `<VideoPlayer>` with auto-hiding controls, captions and a settings menu |
-| `audio-player` | `<AudioPlayer>` that follows your theme tokens |
+| `audio-player` | `<AudioPlayer>` that follows your theme |
 | `media` | The store and unstyled parts, to compose your own player |
 | `media-hls` | The HLS loader. hls.js loads on demand, only when an `.m3u8` source appears |
 
-Or install the package. It needs React 19, Tailwind CSS v4 and shadcn theme tokens.
+Each item also copies `styles/bobine.css`, the shadcn theme file and the Tailwind utilities. Import them in your global CSS:
+
+```css
+@layer theme, base, bobine, components, utilities;
+
+@import "tailwindcss";
+@import "../styles/bobine.css" layer(bobine);
+@import "../styles/themes/shadcn.css" layer(bobine);
+@import "../styles/tailwind.css";
+```
+
+Or install the package. `bobinejs/react` needs React 18 or 19. The core and the custom elements need nothing.
 
 ```bash
-pnpm add bobinejs
+npm install bobinejs
+```
+
+In a page without React:
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bobinejs@0.3/dist/bobine.css" />
+<script type="module" src="https://cdn.jsdelivr.net/npm/bobinejs@0.3/dist/element.js"></script>
+
+<bobine-video>
+  <video src="/clip.mp4" controls playsinline></video>
+</bobine-video>
 ```
 
 Setup for the package is in [packages/bobine](packages/bobine/README.md).
@@ -114,8 +138,11 @@ The skill lives in [skills/bobine](skills/bobine/SKILL.md). The site also serves
 pnpm install
 pnpm dev     # site on localhost:3000
 pnpm check   # typecheck, lint, test and build: run before every push
-pnpm package:build   # the npm package
+pnpm package:build   # the npm package, publint and attw
+pnpm fixtures        # install the packed tarball into real host setups
 ```
+
+`pnpm fixtures` needs ffmpeg and Playwright's Chromium (`pnpm exec playwright install chromium`).
 
 ## License
 

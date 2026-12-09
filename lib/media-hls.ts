@@ -1,4 +1,4 @@
-import type { MediaSourceLoader } from "@/components/ui/media"
+import type { MediaSourceLoader } from "@/lib/media-store"
 
 /**
  * Media Source Extensions, which hls.js needs. iPhones before iOS 17.1 have

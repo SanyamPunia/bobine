@@ -107,10 +107,10 @@ export default function Page() {
             </RecipeBlock>
 
             <RecipeBlock recipe={v.minimal} bleed>
-              <MediaRoot className="aspect-video overflow-hidden rounded-xl bg-media-scrim text-media-foreground">
+              <MediaRoot className="aspect-video overflow-hidden rounded-xl bg-bobine-scrim text-bobine-scrim-foreground">
                 <MediaVideo src="/media/flower.mp4" aria-label={flower} className="size-full object-cover" />
                 <MediaSurface />
-                <MediaPlayButton className="absolute inset-0 m-auto size-12 rounded-full bg-media-scrim/50 backdrop-blur-md group-data-playing/media:pointer-events-none group-data-playing/media:opacity-0" />
+                <MediaPlayButton className="absolute inset-0 m-auto size-12 rounded-full bg-bobine-scrim/50 backdrop-blur-md group-data-playing/media:pointer-events-none group-data-playing/media:opacity-0" />
                 <MediaSeek className="absolute inset-x-4 bottom-4" />
               </MediaRoot>
             </RecipeBlock>

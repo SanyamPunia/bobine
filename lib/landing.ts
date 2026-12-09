@@ -5,7 +5,7 @@
 
 export const landing = {
   title: "The media player your browser should have shipped.",
-  lede: "Drop-in video and audio players for React. Same props as the native elements, calmer controls, and source code that lives in your repo.",
+  lede: "Drop-in video and audio players for React and plain HTML. Same props as the native elements, calmer controls, and source code that lives in your repo.",
   swap: {
     id: "swap",
     title: "Swap one tag",
@@ -25,7 +25,7 @@ export const landing = {
       { key: "source", title: "Source you own", description: "The shadcn CLI copies the components into your repo. Edit any line." },
       { key: "keyboard", title: "Keyboard first", description: "Space, J, K, L, arrows and more, scoped to the focused player." },
       { key: "streams", title: "Adaptive streams", description: "Add the HLS loader. hls.js loads only when an .m3u8 source appears." },
-      { key: "theme", title: "Your theme", description: "Styled with your tokens, so it matches your app in light and dark." },
+      { key: "theme", title: "Your theme", description: "Plain CSS with --bobine-* tokens and a shadcn mapping, so it matches your app in light and dark." },
       { key: "compose", title: "Composable", description: "Unstyled parts and a selector hook for when the defaults do not fit." },
     ],
   },

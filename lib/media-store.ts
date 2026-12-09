@@ -35,6 +35,12 @@ export type MediaState = {
   cues: string[]
 }
 
+/**
+ * Attaches a source the element can't play natively (HLS, DASH, MSE).
+ * Return a cleanup function to tear the adapter down when `src` changes.
+ */
+export type MediaSourceLoader = (media: HTMLMediaElement, src: string) => void | (() => void)
+
 export type MediaStoreOptions = {
   /** localStorage key used to remember volume, mute and speed. Off by default. */
   persistKey?: string
@@ -224,8 +230,9 @@ export function createMediaStore({ persistKey }: MediaStoreOptions = {}) {
     })
     bindCueTrack(tracks[active] ?? null)
     set({
-      textTracks: tracks.map((track, i) => ({
-        label: track.label || track.language || `Track ${i + 1}`,
+      textTracks: tracks.map((track) => ({
+        /* empty without either: the player names it from its labels */
+        label: track.label || track.language,
         language: track.language,
         kind: track.kind as MediaTextTrack["kind"],
       })),
@@ -479,20 +486,4 @@ export function formatTime(seconds: number, reference = seconds) {
   const ss = s.toString().padStart(2, "0")
   const hours = h > 0 || (Number.isFinite(reference) && reference >= 3600)
   return hours ? `${h}:${m.toString().padStart(2, "0")}:${ss}` : `${m}:${ss}`
-}
-
-/** Human-readable message for a MediaError code. */
-export function describeMediaError(error: MediaError | null) {
-  switch (error?.code) {
-    case 1:
-      return "Playback was aborted."
-    case 2:
-      return "A network error stopped the download."
-    case 3:
-      return "This media could not be decoded."
-    case 4:
-      return "This media couldn't be loaded."
-    default:
-      return "Something went wrong during playback."
-  }
 }

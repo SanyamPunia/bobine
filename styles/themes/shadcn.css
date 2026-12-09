@@ -1,0 +1,15 @@
+/*
+ * Maps the shadcn theme tokens onto bobine's theme slots. Import it after
+ * bobine.css in a shadcn project. Declared on the player itself, so
+ * var(--card) resolves where the player sits and a .dark or .light wrapper
+ * re-themes it. A --bobine-* value set by the host still wins.
+ */
+[data-bobine] {
+  --bobine-theme-surface: var(--card);
+  --bobine-theme-foreground: var(--card-foreground);
+  --bobine-theme-muted: var(--muted-foreground);
+  --bobine-theme-border: var(--border);
+  --bobine-theme-accent: var(--primary);
+  --bobine-theme-accent-foreground: var(--primary-foreground);
+  --bobine-theme-radius: calc(var(--radius) + 4px);
+}

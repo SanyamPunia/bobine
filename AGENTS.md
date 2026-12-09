@@ -38,9 +38,11 @@ block above is managed by `next dev`; leave it as it is.
 
 ```
 app/                 landing (`/`), docs (`/docs`, `/docs/guides`, `/docs/reference`, `/docs/examples`), root layout, icons, the one stylesheet
-components/ui/       registry components. These ship to consumers.
+components/ui/       registry components: the React adapter. These ship to consumers.
 components/site/     docs-page chrome. Never shipped.
-lib/                 media store and HLS loader (shipped), plus site helpers and page content
+lib/                 the framework-free core (shipped): `media-store`, `media-behaviors`, `media-labels`, `media-group`, `media-icons`, `media-element` and `media-hls`. Plus site helpers and page content
+styles/              the player CSS (shipped): `bobine.css`, `themes/shadcn.css` and `tailwind.css`. Plain CSS, no Tailwind classes, no reset
+fixtures/            install fixtures: a static page, React 18 + Vite, React 19 + Next.js and an npm workspace capped at React 18. `pnpm fixtures` packs the package, installs it into a temp copy of each, runs `npm ci`, builds and checks it in Chromium. Not linted or typechecked with the site
 hooks/               React hooks for the site (`useCopy`, `useIsApple`). Never shipped; the players' hooks stay in `components/ui/media.tsx`
 proxy.ts             serves markdown at / and /docs for Accept: text/markdown
 packages/bobine/       the npm package build
@@ -48,14 +50,38 @@ skills/bobine/         the agent skill, installed with `npx skills add SanyamPun
 public/brands/       third-party marks from svgl.app: OpenAI and Claude (page actions), TypeScript, CSS and Bash (code block labels), GitHub (header)
 public/team/         author avatars for the footer credit, 96px JPEGs cropped to the face
 public/media/        demo video, captions and audio
-.github/workflows/   CI: `pnpm check` and the package build on every push and pull request
+.github/workflows/   CI: `pnpm check`, the package build and `pnpm fixtures` on every push and pull request
 .github/assets/      README screenshots, taken from the landing page players at 2x and saved as WebP. The root README loads them by relative path, which works while the repo is private. The npm README has no images, because npm needs absolute URLs and raw.githubusercontent.com returns 404 for a private repo. Retake them when the controls change
 ```
+
+## Architecture
+
+The player is one design with two renderings over one core.
+
+- `lib/media-behaviors.ts` holds every interaction as a controller:
+  `createXController(store, getOptions, getLabels)` returns native-event
+  `handlers` and `attach(el)`. It never imports React.
+- `components/ui/media.tsx` renders the parts and calls the controllers from
+  its own handlers, after the caller's, through `chain()`. It renders the
+  state attributes itself, so they are in the server HTML.
+- `lib/media-element.ts` builds the same parts as DOM for `<bobine-video>`
+  and `<bobine-audio>`, wires the controllers with `bind()`, and turns on
+  `writeState`. It appends its parts after the page's media element and never
+  moves the page's children.
+- `tests/parity.test.tsx` compares the two renderings. A change to the markup
+  of one goes into the other in the same commit.
+- Both read `bobine-*` classes from `styles/bobine.css`. The site imports it
+  into `layer(bobine)` in `app/globals.css`, the way a Tailwind host does.
+- The npm package has one entry per audience: `.` (core), `./element`,
+  `./react` and `./hls`. Only `dist/react.js` gets `"use client"`. React and
+  hls.js are optional peers.
 
 ## Checks
 
 `pnpm check` runs typecheck, lint, test and build. Run it before every push.
-CI runs it on every push and pull request, then builds the npm package.
+CI runs it on every push and pull request, then builds the npm package
+(`pnpm package:build`, which also runs publint and attw) and runs
+`pnpm fixtures`.
 
 Lint uses `eslint-config-next`, the config that `create-next-app` gives new
 projects. The registry files land in those projects, so they must pass it with
@@ -85,22 +111,29 @@ export function swapIcon(shown: boolean) {
 
 ## Color
 
-Two token sets live in `app/globals.css`, one per audience.
+The site and the players use separate tokens.
 
 - **Site tokens** (`bg`, `surface`, `fill`, `fill-hover`, `stroke-soft`,
   `stroke`, `stroke-strong`, `text-primary`, `text-secondary`, `text-muted`)
-  are for `components/site/` and `app/`. Each has a light and a dark value.
-- **shadcn tokens** (`background`, `muted`, `card`, `border` and the rest) are
-  for `components/ui/`. Consumer apps define these names, so registry code
-  must never use a site token. On this site most shadcn names point at a site
-  token, so the players match the page. That alias block is declared on
-  `:root`, `.light` and `.dark` alike, because a `var()` resolves where it is
-  declared. A `.dark` or `.light` wrapper then re-themes what is inside it.
+  live in `app/globals.css` and are for `components/site/` and `app/`. Each
+  has a light and a dark value.
+- **Player tokens** are the `--bobine-*` custom properties in
+  `styles/bobine.css`. Each resolves once, on `[data-bobine]`, into a private
+  `--_bobine-*` property: `var(--bobine-x, var(--bobine-theme-x, default))`.
+  A host sets `--bobine-*`. A theme file sets `--bobine-theme-*`. The parts
+  read only the private properties. Registry code never uses a site token or
+  a shadcn token directly.
+- `styles/themes/shadcn.css` maps the theme tokens onto shadcn names
+  (`card`, `muted-foreground`, `border`, `primary`, `radius`). The site
+  imports it, and its shadcn names point at site tokens, so the players match
+  the page. That alias block is declared on `:root`, `.light` and `.dark`
+  alike, because a `var()` resolves where it is declared. A `.dark` or
+  `.light` wrapper then re-themes what is inside it.
 
-The players draw with tokens only, never `dark:`, so a theme wrapper changes
-every part of them. A user pins one player to light or dark with that
-wrapper. Do not add a prop with fixed colours for this: it would drop the
-user's own palette.
+The players draw with tokens only, never `dark:` or a fixed colour, so a
+theme wrapper changes every part of them. The defaults use `light-dark()`
+inside `@supports`, so they follow the host's `color-scheme`. Do not add a
+prop with fixed colours: it would drop the user's own palette.
 
 The `dark:` variant follows the same switch as the tokens: `.dark` on `html`,
 or the system preference unless `html` is `.light`. Keep the two in step.
@@ -136,27 +169,28 @@ The players are tested against a phone's touch sequence: tap plays, the
 controls stay up after the finger lifts, they sleep after `idleTimeout`, a tap
 while playing only reveals them, and the next tap pauses.
 
-- `MediaRoot` hides the controls on `pointerleave` for a mouse only. A finger
+- The root controller hides the controls on `pointerleave` for a mouse only. A finger
   lifting fires `pointerleave` too, and hiding on it flashed the controls off
   after every tap.
 - Hovering the control bar keeps it awake only where `(hover: hover)` matches,
   because `:hover` sticks to the last tapped control on touch.
-- The root sets `touch-manipulation`, no tap highlight and no long-press
-  callout, so apps that never set these globally still get them. Control
-  buttons get a 36px hit area on `pointer-coarse` without changing size.
-- Volume sliders render for `pointer-fine` only: phones use hardware buttons,
+- The root sets `touch-action: manipulation`, no tap highlight and no
+  long-press callout, so apps that never set these globally still get them.
+  Control buttons get a 36px hit area on `(pointer: coarse)` without changing
+  size.
+- Volume sliders show for `(pointer: fine)` only: phones use hardware buttons,
   and iOS ignores volume set from the page.
 - The seek and volume sliders track the finger 1:1: the fill is a direct
-  `transform` write with no transition, and touch moves never set React
-  state. They are value sliders, so no momentum, spring or rubber-band.
+  `transform` write with no transition, and touch moves never set state. They are value sliders, so no momentum, spring or rubber-band.
 - Every drag ends on `pointercancel` as well as `pointerup`. The system can
   take a touch away mid-drag, and the seek bar used to stay paused with its
   fill frozen.
-- The seek bar has a 44px-tall hit area on `pointer-coarse`, and its track
-  thickens while pressed (`group-active`), the only grab feedback touch has.
+- The seek bar has a 44px-tall hit area on `(pointer: coarse)`, and its
+  track thickens while pressed (`:active`), the only grab feedback touch has.
 - No haptics. iOS Safari has no vibration API, and Android's
   `navigator.vibrate` is a buzz, not a tap, so it would feel worse than none.
-- Any text input is 16px on `pointer-coarse`, or iOS zooms the page into it.
+- Any text input is 16px on `(pointer: coarse)`, or iOS zooms the page into
+  it.
 - The player clips its children, so the settings panel caps its height to
   the space above its trigger and scrolls. Its scrollbar is hidden, so the
   list inside it fades at the bottom while more options sit below. The fade
@@ -166,10 +200,10 @@ while playing only reveals them, and the next tap pauses.
 
 ## Player layout
 
-- Sizes inside the video player follow the player (`@container/player`), not
-  the viewport, because the same player sits in a page, a card and a sidebar.
-  Caption text steps from `text-xs` to `text-base`, and the time label hides
-  below `@xs/player` so the seek bar keeps its room.
+- Sizes inside the video player follow the player (the `bobine-player`
+  container), not the viewport, because the same player sits in a page, a
+  card and a sidebar. Caption text steps up with the player width, and the
+  time label hides below 20rem so the seek bar keeps its room.
 - The control bars, `MediaTime` and the rate button are `dir="ltr"`, because
   the seek math reads from the left edge. Cues, titles, descriptions and track
   labels are `dir="auto"`, so each follows its own text.

@@ -1,0 +1,6 @@
+{
+  "name": "fixture-workspace",
+  "private": true,
+  "description": "One lockfile: a static site with no React, and a React 18 app capped by Radix.",
+  "workspaces": ["site", "app"]
+}

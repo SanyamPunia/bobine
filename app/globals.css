@@ -1,6 +1,13 @@
+/* the players sit between preflight and the utilities, so a class on a part
+   overrides the player's own rule, and preflight never reaches it */
+@layer theme, base, bobine, components, utilities;
+
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import '../styles/bobine.css' layer(bobine);
+@import '../styles/themes/shadcn.css' layer(bobine);
+@import '../styles/tailwind.css';
 
 /**
  * `dark:` follows the same two switches as the tokens below: a `.dark` class,
@@ -112,14 +119,8 @@
    */
   --breakpoint-rail: 76rem;
 
-  --color-media-foreground: var(--media-foreground);
-  --color-media-scrim: var(--media-scrim);
+  /* the site chrome's easing, the same curve the players use */
   --ease-media: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root {
-  --media-foreground: oklch(1 0 0);
-  --media-scrim: oklch(0 0 0);
 }
 
 :root,

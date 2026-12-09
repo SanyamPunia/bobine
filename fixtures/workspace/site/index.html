@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>bobine workspace site</title>
+    <link rel="stylesheet" href="/node_modules/bobinejs/dist/bobine.css" />
+    <script type="importmap">
+      { "imports": { "bobinejs/element": "/node_modules/bobinejs/dist/element.js" } }
+    </script>
+    <script type="module">
+      import "bobinejs/element"
+    </script>
+    <style>
+      /* a generic host reset, which the player must survive */
+      button { all: unset; }
+      body { max-width: 48rem; margin: 2rem auto; font-family: system-ui, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <bobine-video id="video" group="page">
+      <video src="clip.webm" controls playsinline preload="metadata"></video>
+    </bobine-video>
+
+    <bobine-video id="second" group="page">
+      <video src="clip.webm" controls playsinline preload="metadata"></video>
+    </bobine-video>
+
+    <bobine-audio id="audio" heading="Tone" description="Fixture" show-speed>
+      <audio src="tone.webm" controls preload="metadata"></audio>
+    </bobine-audio>
+  </body>
+</html>

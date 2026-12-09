@@ -30,4 +30,21 @@ describe("server rendering", () => {
     expect(html).toContain("Song")
     expect(html).toContain("Artist")
   })
+
+  it("marks the player ready in the server HTML by default", () => {
+    const html = renderToString(<VideoPlayer src="/clip.mp4" />)
+    expect(html).toContain('data-bobine-ready=""')
+    expect(html).not.toMatch(/<video[^>]*controls/)
+  })
+
+  it("keeps native controls in the server HTML with nativeFallback", () => {
+    const html = renderToString(<VideoPlayer src="/clip.mp4" nativeFallback />)
+    expect(html).not.toContain("data-bobine-ready")
+    expect(html).toMatch(/<video[^>]*controls/)
+  })
+
+  it("renders localized labels on the server", () => {
+    const html = renderToString(<VideoPlayer src="/clip.mp4" labels={{ play: "播放" }} />)
+    expect(html).toMatch(/aria-label="播放"/)
+  })
 })

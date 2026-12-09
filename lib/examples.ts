@@ -78,10 +78,10 @@ export const videoRecipes = {
     title: "Minimal controls",
     description:
       "Compose the parts yourself when a preset shows too much. This one keeps a play button while paused and a seek bar, nothing else.",
-    code: `<MediaRoot className="aspect-video overflow-hidden rounded-xl bg-media-scrim text-media-foreground">
+    code: `<MediaRoot className="aspect-video overflow-hidden rounded-xl bg-bobine-scrim text-bobine-scrim-foreground">
   <MediaVideo src="/clip.mp4" className="size-full object-cover" />
   <MediaSurface />
-  <MediaPlayButton className="absolute inset-0 m-auto size-12 rounded-full bg-media-scrim/50 backdrop-blur-md group-data-playing/media:pointer-events-none group-data-playing/media:opacity-0" />
+  <MediaPlayButton className="absolute inset-0 m-auto size-12 rounded-full bg-bobine-scrim/50 backdrop-blur-md group-data-playing/media:pointer-events-none group-data-playing/media:opacity-0" />
   <MediaSeek className="absolute inset-x-4 bottom-4" />
 </MediaRoot>`,
   },

@@ -12,5 +12,5 @@
     "baseUrl": "../..",
     "paths": { "@/*": ["./*"] }
   },
-  "include": ["src", "../../lib/media-store.ts", "../../lib/media-hls.ts", "../../components/ui/media*.tsx", "../../components/ui/*-player.tsx"]
+  "include": ["src", "../../lib/media-*.ts", "../../components/ui/media*.tsx", "../../components/ui/*-player.tsx"]
 }
