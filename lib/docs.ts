@@ -303,7 +303,10 @@ export type DocPage = (typeof docPages)[number]
  * so they have no `docPages` entry, but the sidebar lists them and the pager
  * walks into them.
  */
-export const docExtras = [{ href: "/docs/examples", title: "Examples" }] as const
+export const docExtras = [
+  { href: "/docs/examples", title: "Examples" },
+  { href: "/docs/changelog", title: "Changelog" },
+] as const
 
 /* the order the sidebar lists and the pager walks */
 export const docsReadingOrder: readonly { href: string; title: string }[] = [...docPages, ...docExtras]

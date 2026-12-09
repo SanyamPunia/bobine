@@ -1,4 +1,5 @@
 import { docPages, sections } from "@/lib/docs"
+import { changelog, plainText } from "@/lib/changelog"
 import { audioRecipes, examplesIntro, examplesSections, videoRecipes } from "@/lib/examples"
 
 export type SearchItem = {
@@ -64,6 +65,23 @@ export function searchItems(): SearchItem[] {
     })),
   ]
 
+  const changelogPage: SearchItem = {
+    group: "Pages",
+    title: changelog.title,
+    hint: plainText(changelog.lede),
+    href: "/docs/changelog",
+    keywords: [],
+  }
+
+  /* one item per release, matched on its groups and intro */
+  const releaseItems: SearchItem[] = changelog.versions.map((release) => ({
+    group: "Sections" as const,
+    title: release.version,
+    hint: changelog.title,
+    href: `/docs/changelog#${release.id}`,
+    keywords: ["release", "version", ...release.groups.map((group) => group.title), plainText(release.intro ?? "")],
+  }))
+
   const links: SearchItem[] = [
     { group: "Links", title: "Registry", hint: "registry.json", href: "/r/registry.json", keywords: ["shadcn", "install"], external: true },
     { group: "Links", title: "npm", hint: "bobinejs", href: "https://www.npmjs.com/package/bobinejs", keywords: ["package", "install"], external: true },
@@ -72,5 +90,5 @@ export function searchItems(): SearchItem[] {
     { group: "Links", title: "llms-full.txt", hint: "Every docs page in one file", href: "/llms-full.txt", keywords: ["ai", "agent", "markdown"], external: true },
   ]
 
-  return [...pages, examplesPage, ...sectionItems, ...exampleItems, ...links]
+  return [...pages, examplesPage, changelogPage, ...sectionItems, ...exampleItems, ...releaseItems, ...links]
 }
