@@ -1,6 +1,6 @@
 {
   "name": "bobinejs",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Video and audio players for the web. A framework-free core, custom elements for plain HTML, React components, and one plain stylesheet.",
   "license": "MIT",
   "homepage": "https://bobine.fyi",
