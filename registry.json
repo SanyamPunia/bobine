@@ -8,12 +8,25 @@
       "type": "registry:ui",
       "title": "Video Player",
       "description": "Drop-in <VideoPlayer src /> with minimal, auto-hiding controls.",
-      "registryDependencies": [
-        "utils"
-      ],
       "files": [
         {
           "path": "lib/media-store.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-labels.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-group.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-behaviors.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-icons.ts",
           "type": "registry:lib"
         },
         {
@@ -25,37 +38,50 @@
           "type": "registry:ui"
         },
         {
+          "path": "styles/bobine.css",
+          "type": "registry:file",
+          "target": "styles/bobine.css"
+        },
+        {
+          "path": "styles/themes/shadcn.css",
+          "type": "registry:file",
+          "target": "styles/themes/shadcn.css"
+        },
+        {
+          "path": "styles/tailwind.css",
+          "type": "registry:file",
+          "target": "styles/tailwind.css"
+        },
+        {
           "path": "components/ui/video-player.tsx",
           "type": "registry:ui"
         }
-      ],
-      "cssVars": {
-        "theme": {
-          "color-media-foreground": "var(--media-foreground)",
-          "color-media-scrim": "var(--media-scrim)",
-          "ease-media": "cubic-bezier(0.22, 1, 0.36, 1)"
-        },
-        "light": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
-        },
-        "dark": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
-        }
-      }
+      ]
     },
     {
       "name": "audio-player",
       "type": "registry:ui",
       "title": "Audio Player",
       "description": "Drop-in <AudioPlayer src /> that follows your theme tokens.",
-      "registryDependencies": [
-        "utils"
-      ],
       "files": [
         {
           "path": "lib/media-store.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-labels.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-group.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-behaviors.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-icons.ts",
           "type": "registry:lib"
         },
         {
@@ -67,37 +93,50 @@
           "type": "registry:ui"
         },
         {
+          "path": "styles/bobine.css",
+          "type": "registry:file",
+          "target": "styles/bobine.css"
+        },
+        {
+          "path": "styles/themes/shadcn.css",
+          "type": "registry:file",
+          "target": "styles/themes/shadcn.css"
+        },
+        {
+          "path": "styles/tailwind.css",
+          "type": "registry:file",
+          "target": "styles/tailwind.css"
+        },
+        {
           "path": "components/ui/audio-player.tsx",
           "type": "registry:ui"
         }
-      ],
-      "cssVars": {
-        "theme": {
-          "color-media-foreground": "var(--media-foreground)",
-          "color-media-scrim": "var(--media-scrim)",
-          "ease-media": "cubic-bezier(0.22, 1, 0.36, 1)"
-        },
-        "light": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
-        },
-        "dark": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
-        }
-      }
+      ]
     },
     {
       "name": "media",
       "type": "registry:ui",
       "title": "Media Primitives",
       "description": "Headless store and unstyled parts for composing your own player.",
-      "registryDependencies": [
-        "utils"
-      ],
       "files": [
         {
           "path": "lib/media-store.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-labels.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-group.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-behaviors.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-icons.ts",
           "type": "registry:lib"
         },
         {
@@ -107,23 +146,23 @@
         {
           "path": "components/ui/media.tsx",
           "type": "registry:ui"
-        }
-      ],
-      "cssVars": {
-        "theme": {
-          "color-media-foreground": "var(--media-foreground)",
-          "color-media-scrim": "var(--media-scrim)",
-          "ease-media": "cubic-bezier(0.22, 1, 0.36, 1)"
         },
-        "light": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
+        {
+          "path": "styles/bobine.css",
+          "type": "registry:file",
+          "target": "styles/bobine.css"
         },
-        "dark": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
+        {
+          "path": "styles/themes/shadcn.css",
+          "type": "registry:file",
+          "target": "styles/themes/shadcn.css"
+        },
+        {
+          "path": "styles/tailwind.css",
+          "type": "registry:file",
+          "target": "styles/tailwind.css"
         }
-      }
+      ]
     },
     {
       "name": "media-hls",
@@ -133,12 +172,25 @@
       "dependencies": [
         "hls.js"
       ],
-      "registryDependencies": [
-        "utils"
-      ],
       "files": [
         {
           "path": "lib/media-store.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-labels.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-group.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-behaviors.ts",
+          "type": "registry:lib"
+        },
+        {
+          "path": "lib/media-icons.ts",
           "type": "registry:lib"
         },
         {
@@ -150,25 +202,25 @@
           "type": "registry:ui"
         },
         {
+          "path": "styles/bobine.css",
+          "type": "registry:file",
+          "target": "styles/bobine.css"
+        },
+        {
+          "path": "styles/themes/shadcn.css",
+          "type": "registry:file",
+          "target": "styles/themes/shadcn.css"
+        },
+        {
+          "path": "styles/tailwind.css",
+          "type": "registry:file",
+          "target": "styles/tailwind.css"
+        },
+        {
           "path": "lib/media-hls.ts",
           "type": "registry:lib"
         }
-      ],
-      "cssVars": {
-        "theme": {
-          "color-media-foreground": "var(--media-foreground)",
-          "color-media-scrim": "var(--media-scrim)",
-          "ease-media": "cubic-bezier(0.22, 1, 0.36, 1)"
-        },
-        "light": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
-        },
-        "dark": {
-          "media-foreground": "oklch(1 0 0)",
-          "media-scrim": "oklch(0 0 0)"
-        }
-      }
+      ]
     }
   ]
 }
