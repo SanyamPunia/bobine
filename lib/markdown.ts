@@ -168,6 +168,7 @@ export function llmsIndex(origin: string): string {
       `- [Full docs in one file](${origin}/llms-full.txt): every page above, for loading into context`,
       `- [Overview](${origin}/index.md): what bobine is and what it does`,
       `- [Examples](${origin}/docs/examples.md): recipes for common jobs, each with its code`,
+      `- [Changelog](${origin}/docs/changelog.md): changes to the package and the registry items, by version`,
     ].join("\n"),
     `## Registry`,
     [

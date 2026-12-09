@@ -37,7 +37,7 @@ block above is managed by `next dev`; leave it as it is.
 ## Directories
 
 ```
-app/                 landing (`/`), docs (`/docs`, `/docs/guides`, `/docs/reference`, `/docs/examples`), root layout, icons, the one stylesheet
+app/                 landing (`/`), docs (`/docs`, `/docs/guides`, `/docs/reference`, `/docs/examples`, `/docs/changelog`), root layout, icons, the one stylesheet
 components/ui/       registry components: the React adapter. These ship to consumers.
 components/site/     docs-page chrome. Never shipped.
 lib/                 the framework-free core (shipped): `media-store`, `media-behaviors`, `media-labels`, `media-group`, `media-icons`, `media-element` and `media-hls`. Plus site helpers and page content
@@ -246,13 +246,29 @@ snippet the pages show. The pages render them, and `lib/markdown.ts` turns the s
 markdown. Edit copy there, never inline in a page, or the HTML and the
 markdown drift apart. Only the live demos exist in the pages alone.
 
+`/docs/changelog` is the exception: `lib/changelog.ts` reads `CHANGELOG.md`
+at build time and parses it, and `/docs/changelog.md` serves the file as it
+is. Edit release notes in `CHANGELOG.md` only. The parser covers headings,
+paragraphs, `-` lists, pipe tables, inline code and links. Text between a
+`##` version and its first `###` must be plain paragraphs, because it
+renders as the section description. The build fails otherwise.
+
+Releases render as rows in one card (`components/site/changelog-view.tsx`),
+not through `Section`. Each row is still a `section[id]` with its version in
+`h2 > span`, so the rail lists it. A closed row shows its intro, or its first
+change on one line, and a count per group. The whole row head toggles it:
+the trigger's `after:` box covers the head. The badge compares each version
+with `packages/bobine/package.json`: equal is Latest, higher is Unreleased.
+Every row starts closed. A hash link to a release opens it. Closed notes
+use `hidden="until-found"`, so find in page still reaches them.
+
 ## Agent readiness
 
 | Path | Serves |
 | --- | --- |
 | `/llms.txt` | Index per llmstxt.org: when to use bobine, then every doc and registry link |
 | `/llms-full.txt` | The full docs as one file |
-| `/docs.md`, `/index.md`, `/docs/examples.md` | Markdown copies of the pages, `noindex` |
+| `/docs.md`, `/index.md`, `/docs/examples.md`, `/docs/changelog.md` | Markdown copies of the pages, `noindex` |
 | `/sitemap.xml`, `/robots.txt` | Generated from `app/sitemap.ts` and `app/robots.ts` |
 
 - `proxy.ts` rewrites `/`, the docs pages and `/docs/examples` to their markdown
