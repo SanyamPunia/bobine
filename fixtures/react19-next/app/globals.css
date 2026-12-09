@@ -1,0 +1,6 @@
+/* the layer order comes first, so Tailwind's preflight sits under the player */
+@layer theme, base, bobine, components, utilities;
+
+@import "tailwindcss";
+@import "bobinejs/bobine.css" layer(bobine);
+@import "bobinejs/tailwind.css";

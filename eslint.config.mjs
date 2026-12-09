@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Build output of the npm package and the generated registry.
     "packages/*/dist/**",
+    // Install fixtures are separate projects with their own dependencies.
+    "fixtures/**",
     "public/r/**",
   ]),
 ]);

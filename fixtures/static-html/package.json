@@ -1,0 +1,5 @@
+{
+  "name": "fixture-static-html",
+  "private": true,
+  "description": "A static page with no bundler. It loads bobinejs/element through an import map."
+}
