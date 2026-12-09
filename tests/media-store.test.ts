@@ -1,33 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createMediaStore, describeMediaError, formatTime } from "@/lib/media-store"
-
-/** jsdom has no media pipeline, so emulate the parts the store reads. */
-function fakeMedia(duration = 120) {
-  const el = document.createElement("video")
-  let paused = true
-  let currentTime = 0
-  Object.defineProperties(el, {
-    duration: { get: () => duration },
-    paused: { get: () => paused },
-    currentTime: {
-      get: () => currentTime,
-      set: (t: number) => {
-        currentTime = t
-        el.dispatchEvent(new Event("timeupdate"))
-      },
-    },
-  })
-  el.play = vi.fn(async () => {
-    paused = false
-    el.dispatchEvent(new Event("play"))
-  })
-  el.pause = vi.fn(() => {
-    paused = true
-    el.dispatchEvent(new Event("pause"))
-  })
-  el.load = vi.fn()
-  return el
-}
+import { createMediaStore, formatTime } from "@/lib/media-store"
+import { describeMediaError } from "@/lib/media-labels"
+import { fakeMedia } from "./fake-media"
 
 describe("formatTime", () => {
   it.each([
