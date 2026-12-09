@@ -2,8 +2,8 @@
 
 import * as React from "react"
 
-import { cn } from "@/lib/utils"
-import type { MediaInfo } from "@/lib/media-store"
+import type { MediaInfo, MediaSourceLoader } from "@/lib/media-store"
+import type { MediaLabels } from "@/lib/media-labels"
 import {
   MediaAudio,
   MediaErrorMessage,
@@ -15,10 +15,9 @@ import {
   MediaSeek,
   MediaTime,
   MediaVolume,
-  type MediaSourceLoader,
 } from "@/components/ui/media"
 
-type AudioPlayerProps = Omit<React.ComponentProps<"audio">, "controls" | "title"> & {
+type AudioPlayerProps = Omit<React.ComponentPropsWithoutRef<"audio">, "controls" | "title"> & {
   title?: React.ReactNode
   description?: React.ReactNode
   /** Cover image shown beside the controls and in OS media controls. */
@@ -35,31 +34,33 @@ type AudioPlayerProps = Omit<React.ComponentProps<"audio">, "controls" | "title"
   metadata?: MediaInfo
   /** Remember volume, mute and speed under this localStorage key. */
   persistKey?: string
+  /** Text for every control. Keys you leave out stay in English. */
+  labels?: Partial<MediaLabels>
+  /** Players with the same group name pause each other. */
+  group?: string
+  /** Keep the browser's controls in the server HTML until the player mounts. */
+  nativeFallback?: boolean
 }
 
-const muted = "text-muted-foreground hover:text-foreground"
-
-/**
- * The volume popover opens on hover or keyboard focus, never on a click, so the
- * mute button keeps its one job. `has-focus-visible` rather than focus-within,
- * so a mouse click on mute does not pin it open.
- */
-const volumeOpen =
-  "group-hover/volume-menu:pointer-events-auto group-hover/volume-menu:translate-y-0 group-hover/volume-menu:opacity-100 group-has-focus-visible/volume-menu:pointer-events-auto group-has-focus-visible/volume-menu:translate-y-0 group-has-focus-visible/volume-menu:opacity-100"
-
-function AudioPlayer({
-  title,
-  description,
-  artwork,
-  showSpeed,
-  tooltips = true,
-  className,
-  frameClassName,
-  loader,
-  metadata,
-  persistKey,
-  ...props
-}: AudioPlayerProps) {
+const AudioPlayer = React.forwardRef<HTMLAudioElement, AudioPlayerProps>(function AudioPlayer(
+  {
+    title,
+    description,
+    artwork,
+    showSpeed,
+    tooltips = true,
+    className,
+    frameClassName,
+    loader,
+    metadata,
+    persistKey,
+    labels,
+    group,
+    nativeFallback,
+    ...props
+  },
+  ref
+) {
   const sessionInfo =
     metadata ??
     (typeof title === "string"
@@ -78,28 +79,23 @@ function AudioPlayer({
 
   return (
     <MediaRoot
+      data-bobine="audio"
+      data-has-info={hasInfo ? "" : undefined}
       persistKey={persistKey}
       metadata={sessionInfo}
       tooltips={tooltips}
-      className={cn(
-        "@container/audio grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl border bg-card p-2.5 pr-3 text-card-foreground",
-        frameClassName
-      )}
+      labels={labels}
+      group={group}
+      nativeFallback={nativeFallback}
+      className={frameClassName}
     >
-      <MediaAudio className={className} loader={loader} {...props} />
+      <MediaAudio ref={ref} className={className} loader={loader} {...props} />
 
-      {/* with a title, the info stacks over the seek row and the controls
-          span both. Below 24rem the controls take the first row, then the
-          title and the seek row each get the full width */}
-      <div className={cn("flex items-center", hasInfo && "row-span-2 @max-sm/audio:row-span-1")}>
-        <span className="relative shrink-0">
+      <div className="bobine-audio-lead">
+        <span>
           {showArtwork ? (
-            /**
-             * The tile presses as one piece. Scaling the button alone pulled
-             * its scrim in from the edges and bared a band of the image. No
-             * overflow-hidden, so the play tooltip is not clipped.
-             */
-            <span className="relative block size-11 rounded-lg bg-muted transition-[scale] duration-150 ease-media motion-safe:has-[button:enabled:active]:scale-[0.96] motion-reduce:transition-none">
+            <span className="bobine-artwork">
+              {/* a plain img, because the players do not depend on Next.js */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={artwork}
@@ -112,89 +108,59 @@ function AudioPlayer({
                 ref={(img) => {
                   if (img?.complete && img.naturalWidth === 0) setFailedArtwork(artwork)
                 }}
-                className="size-full rounded-lg object-cover outline select-none outline-foreground/10 -outline-offset-1"
               />
-              <MediaPlayButton
-                tooltipAlign="start"
-                className="absolute inset-0 size-full rounded-lg motion-safe:enabled:active:scale-100 bg-media-scrim/15 text-media-foreground hover:bg-media-scrim/35 focus-visible:bg-media-scrim/35 group-data-playing/media:bg-media-scrim/35 [&_svg]:size-4 [&_svg]:drop-shadow-sm"
-              />
+              <MediaPlayButton tooltipAlign="start" />
             </span>
           ) : (
-            <MediaPlayButton
-              tooltipAlign="start"
-              className="size-10 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 [&_svg]:size-4"
-            />
+            <MediaPlayButton tooltipAlign="start" className="bobine-audio-play" />
           )}
+
           {/* while the stream buffers: a ring around the round button, or a
               spinner on the cover, since a spinning square would look broken */}
-          <MediaLoading
-            className={
-              showArtwork
-                ? "absolute inset-0 m-auto size-5 text-background"
-                : "absolute -inset-1 size-auto border-current/15 border-t-current text-foreground"
-            }
-          />
+          <MediaLoading />
         </span>
       </div>
 
       {hasInfo && (
-        <div className="col-start-2 flex min-w-0 items-baseline gap-2 self-end text-sm leading-5 @max-sm/audio:col-span-3 @max-sm/audio:col-start-1 @max-sm/audio:row-start-2 @max-sm/audio:pt-1">
-          {/* the description gives way first, and the full text sits in a
-              title for when either one truncates */}
+        <div className="bobine-audio-info">
+          {/* the full text sits in a title for when either one truncates */}
           {title && (
-            <span dir="auto" title={typeof title === "string" ? title : undefined} className="truncate font-medium">
+            <span dir="auto" title={typeof title === "string" ? title : undefined} className="bobine-audio-title">
               {title}
             </span>
           )}
           {description && (
-            <span
-              dir="auto"
-              title={typeof description === "string" ? description : undefined}
-              className="min-w-12 shrink-[4] truncate text-muted-foreground"
-            >
+            <span dir="auto" title={typeof description === "string" ? description : undefined} className="bobine-audio-description">
               {description}
             </span>
           )}
         </div>
       )}
 
-      <div
-        dir="ltr"
-        className={cn(
-          "col-start-2 flex items-center gap-2.5 text-muted-foreground",
-          hasInfo && "row-start-2 self-start @max-sm/audio:col-span-3 @max-sm/audio:col-start-1 @max-sm/audio:row-start-3"
-        )}
-      >
-        <MediaTime className="min-w-9" />
-        <MediaSeek className="text-foreground" />
-        <MediaTime type="duration" toggle className="min-w-9 text-right" />
+      <div dir="ltr" className="bobine-audio-row">
+        <MediaTime />
+        <MediaSeek />
+        <MediaTime type="duration" toggle />
       </div>
 
-      <div className={cn("col-start-3 flex items-center gap-0.5", hasInfo && "row-span-2 row-start-1 @max-sm/audio:row-span-1")}>
-        {showSpeed && <MediaPlaybackRateButton rates={[1, 1.5, 2, 0.75]} className={muted} />}
+      <div className="bobine-audio-end">
+        {showSpeed && <MediaPlaybackRateButton rates={[1, 1.5, 2, 0.75]} />}
 
-        {/* a vertical slider above mute. Fine pointers only: phones set
-            volume with their own buttons, and iOS ignores it from the page */}
-        <div className="group/volume-menu relative">
+        {/* a vertical slider above mute */}
+        <div className="bobine-volume-menu">
           {/* no tooltip: the volume popover opens in the same spot */}
-          <MediaMuteButton tooltip={false} className={muted} />
-          <div
-            className={cn(
-              "pointer-events-none absolute bottom-full left-1/2 z-10 hidden -translate-x-1/2 translate-y-1 pb-2 opacity-0 pointer-fine:block",
-              "transition-[opacity,translate] duration-150 ease-media motion-reduce:transition-none",
-              volumeOpen
-            )}
-          >
-            <div className="flex h-24 w-7 justify-center rounded-full bg-popover py-3 text-popover-foreground shadow-md ring-1 ring-foreground/10">
-              <MediaVolume orientation="vertical" className="h-full" />
+          <MediaMuteButton tooltip={false} />
+          <div className="bobine-volume-popover">
+            <div className="bobine-volume-panel">
+              <MediaVolume orientation="vertical" />
             </div>
           </div>
         </div>
       </div>
 
-      <MediaErrorMessage className="absolute inset-0 flex-row gap-4 rounded-[inherit] bg-card/95 px-4 text-card-foreground" />
+      <MediaErrorMessage />
     </MediaRoot>
   )
-}
+})
 
 export { AudioPlayer, type AudioPlayerProps }

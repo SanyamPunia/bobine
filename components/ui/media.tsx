@@ -4,13 +4,23 @@ import * as React from "react"
 
 import {
   createMediaStore,
-  describeMediaError,
   formatTime,
   type MediaInfo,
+  type MediaSourceLoader,
   type MediaState,
   type MediaStore,
 } from "@/lib/media-store"
-import { cn } from "@/lib/utils"
+import { describeMediaError, resolveLabels, type MediaLabels } from "@/lib/media-labels"
+import { joinGroup } from "@/lib/media-group"
+import {
+  createMenuController,
+  createRootController,
+  createSliderController,
+  createSurfaceController,
+  stateAttributes,
+  upgrade,
+  type Handlers,
+} from "@/lib/media-behaviors"
 import {
   CaptionsIcon,
   CheckIcon,
@@ -25,10 +35,19 @@ import {
   VolumeIcon,
 } from "@/components/ui/media-icons"
 
+/* ---------------------------------- Setup --------------------------------- */
+
 const MediaContext = React.createContext<MediaStore | null>(null)
 
-/** Root options the parts read: whether to show tooltips and shortcut hints. */
-const MediaOptionsContext = React.createContext({ tooltips: false, hotkeys: false })
+type MediaOptions = { tooltips: boolean; hotkeys: boolean; nativeFallback: boolean; labels: MediaLabels }
+
+/** Root options the parts read. */
+const MediaOptionsContext = React.createContext<MediaOptions>({
+  tooltips: false,
+  hotkeys: false,
+  nativeFallback: false,
+  labels: resolveLabels(),
+})
 
 function useMediaStore() {
   const store = React.useContext(MediaContext)
@@ -45,33 +64,68 @@ function useMedia<T>(selector: (state: MediaState) => T): T {
   )
 }
 
+/** The labels the nearest player uses, for custom controls. */
+function useMediaLabels(): MediaLabels {
+  return React.useContext(MediaOptionsContext).labels
+}
+
+/** Class names, skipping empty ones. The parts style with bobine.css. */
+function cx(...names: (string | false | null | undefined)[]) {
+  return names.filter(Boolean).join(" ")
+}
+
+/* layout effects warn on the server in React 18 */
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect
+
+/** The latest value, for handlers that run after render. */
+function useLatest<T>(value: T) {
+  const ref = React.useRef(value)
+  useIsomorphicLayoutEffect(() => {
+    ref.current = value
+  })
+  return ref
+}
+
+/**
+ * Runs the caller's handler, then the controller's on the native event, so a
+ * caller's preventDefault() reaches the controller's checks.
+ */
+function chain<E extends React.SyntheticEvent>(theirs: ((event: E) => void) | undefined, ours: Handlers[string]) {
+  return (event: E) => {
+    theirs?.(event)
+    ours?.(event.nativeEvent)
+  }
+}
+
 /* a fixed arity, so the dependency list is a literal the hooks rules can check */
 function useComposedRefs<T>(a: React.Ref<T> | undefined, b: React.Ref<T> | undefined, c?: React.Ref<T>) {
   return React.useCallback((node: T | null) => composeRefs(a, b, c)(node), [a, b, c])
 }
 
+/**
+ * React 19 calls the returned cleanup. React 18 ignores it and calls the ref
+ * with null instead, which sets every ref to null the same way.
+ */
 function composeRefs<T>(...refs: (React.Ref<T> | undefined)[]) {
   return (node: T | null) => {
     const cleanups = refs.map((ref) => {
       if (typeof ref === "function") return ref(node)
-      if (ref) (ref as React.RefObject<T | null>).current = node
+      if (ref) (ref as React.MutableRefObject<T | null>).current = node
     })
     return () => {
       cleanups.forEach((cleanup, i) => {
         const ref = refs[i]
         if (typeof cleanup === "function") cleanup()
         else if (typeof ref === "function") ref(null)
-        else if (ref) (ref as React.RefObject<T | null>).current = null
+        else if (ref) (ref as React.MutableRefObject<T | null>).current = null
       })
     }
   }
 }
 
-const clamp = (value: number) => Math.min(Math.max(value, 0), 1)
-
 /* ---------------------------------- Root ---------------------------------- */
 
-type MediaRootProps = React.ComponentProps<"div"> & {
+type MediaRootProps = React.ComponentPropsWithoutRef<"div"> & {
   /** Milliseconds of pointer inactivity before controls hide during playback. */
   idleTimeout?: number
   /** Remember volume, mute and speed in localStorage under this key. */
@@ -82,43 +136,67 @@ type MediaRootProps = React.ComponentProps<"div"> & {
   hotkeys?: boolean
   /** Small labels over the buttons on hover and keyboard focus, with their shortcut. */
   tooltips?: boolean
+  /** Text for every control. Keys you leave out stay in English. */
+  labels?: Partial<MediaLabels>
+  /* players with the same group pause each other, so one plays at a time */
+  group?: string
+  /**
+   * Render the browser's own controls in the server HTML and swap them for
+   * the player's on mount, so the media works before JavaScript loads.
+   */
+  nativeFallback?: boolean
 }
 
-// Keep the controls awake while the pointer rests on them or a menu is open.
-const SETTINGS_OPEN = "[data-slot='media-settings'][data-open]"
-
-/**
- * Hovering the control bar keeps it awake, but only on a device that can
- * hover. On touch, `:hover` sticks to the last tapped control, so the bar would
- * never sleep after a tap.
- */
-const holdAwakeSelector = () =>
-  window.matchMedia("(hover: hover)").matches ? `[data-slot='media-controls']:hover, ${SETTINGS_OPEN}` : SETTINGS_OPEN
-
-function MediaRoot({
-  className,
-  idleTimeout = 2000,
-  persistKey,
-  metadata,
-  hotkeys = true,
-  tooltips = false,
-  onPointerMove,
-  onPointerDown,
-  onPointerLeave,
-  onKeyDown,
-  ref,
-  ...props
-}: MediaRootProps) {
+const MediaRoot = React.forwardRef<HTMLDivElement, MediaRootProps>(function MediaRoot(
+  {
+    className,
+    idleTimeout = 2000,
+    persistKey,
+    metadata,
+    hotkeys = true,
+    tooltips = false,
+    labels,
+    group,
+    nativeFallback = false,
+    onPointerMove,
+    onPointerDown,
+    onPointerLeave,
+    onKeyDown,
+    ...props
+  },
+  ref
+) {
   const [store] = React.useState(() => createMediaStore({ persistKey }))
-  const [active, setActive] = React.useState(false)
-  const timer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
   const rootEl = React.useRef<HTMLDivElement>(null)
+  const rootRef = useComposedRefs(ref, rootEl, store.setContainer)
+  const settings = useLatest({ idleTimeout, hotkeys })
+  const [controller] = React.useState(() => createRootController(store, () => settings.current))
 
   const state = React.useSyncExternalStore(store.subscribe, store.getState, store.getServerState)
-  const rootRef = useComposedRefs(ref, rootEl, store.setContainer)
-  const options = React.useMemo(() => ({ tooltips, hotkeys }), [tooltips, hotkeys])
+  const resolved = React.useMemo(() => resolveLabels(labels), [labels])
+  const options = React.useMemo(
+    () => ({ tooltips, hotkeys, nativeFallback, labels: resolved }),
+    [tooltips, hotkeys, nativeFallback, resolved]
+  )
 
-  React.useEffect(() => () => clearTimeout(timer.current), [])
+  React.useEffect(() => {
+    const root = rootEl.current
+    if (!root) return
+    return controller.attach(root)
+  }, [controller])
+
+  React.useEffect(() => {
+    const root = rootEl.current
+    const media = store.getMedia()
+    if (!nativeFallback || !root || !media) return
+    return upgrade(root, media)
+  }, [store, nativeFallback])
+
+  React.useEffect(() => {
+    const media = store.getMedia()
+    if (!group || !media) return
+    return joinGroup(group, media)
+  }, [store, group])
 
   const { title, artist, album, artwork } = metadata ?? {}
   const artworkKey = JSON.stringify(artwork ?? null)
@@ -126,53 +204,7 @@ function MediaRoot({
     store.setMetadata(title || artist || album ? { title, artist, album, artwork: JSON.parse(artworkKey) ?? undefined } : null)
   }, [store, title, artist, album, artworkKey])
 
-  const wake = () => {
-    setActive(true)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(function sleep() {
-      if (rootEl.current?.querySelector(holdAwakeSelector())) {
-        timer.current = setTimeout(sleep, idleTimeout)
-        return
-      }
-      setActive(false)
-    }, idleTimeout)
-  }
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    onKeyDown?.(event)
-    if (!hotkeys || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
-    const target = event.target as HTMLElement
-    if (target.closest("input, textarea, select, [contenteditable='true'], [data-slot='media-settings']")) return
-    const onButton = target.tagName === "BUTTON"
-
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
-    const keymap: Record<string, () => void> = {
-      " ": () => store.toggle(),
-      k: () => store.toggle(),
-      j: () => store.seekBy(-10),
-      l: () => store.seekBy(10),
-      ArrowLeft: () => store.seekBy(-5),
-      ArrowRight: () => store.seekBy(5),
-      ArrowUp: () => store.setVolume(store.getState().volume + 0.1),
-      ArrowDown: () => store.setVolume(store.getState().volume - 0.1),
-      m: () => store.toggleMute(),
-      f: () => store.toggleFullscreen(),
-      c: () => store.toggleCaptions(),
-      i: () => store.togglePictureInPicture(),
-      Home: () => store.seek(0),
-      End: () => store.seekToRatio(1),
-    }
-    for (let digit = 0; digit <= 9; digit++) {
-      keymap[String(digit)] = () => store.seekToRatio(digit / 10)
-    }
-    const action = keymap[key]
-    if (!action || (key === " " && onButton)) return
-    event.preventDefault()
-    action()
-    wake()
-  }
-
-  const idle = !active && !state.paused
+  const attributes = Object.fromEntries(stateAttributes(state).map(([name, on]) => [name, on ? "" : undefined]))
 
   return (
     <MediaContext.Provider value={store}>
@@ -180,57 +212,22 @@ function MediaRoot({
         <div
           ref={rootRef}
           data-slot="media-root"
-          data-paused={state.paused || undefined}
-          data-playing={!state.paused || undefined}
-          data-started={state.started || undefined}
-          data-waiting={state.waiting || undefined}
-          data-fullscreen={state.fullscreen || undefined}
-          data-error={state.error ? "" : undefined}
-          data-captions={state.textTrack !== -1 && state.cues.length > 0 ? "" : undefined}
-          data-idle={idle || undefined}
-          data-active={active || undefined}
-          className={cn(
-            /* no gray tap flash, no long-press callout over the video, and no
-               double-tap-zoom wait before a tap registers */
-            "group/media relative isolate touch-manipulation [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]",
-            idle && "cursor-none",
-            className
-          )}
-          onPointerMove={(event) => {
-            onPointerMove?.(event)
-            if (event.pointerType === "mouse") wake()
-          }}
-          onPointerDown={(event) => {
-            onPointerDown?.(event)
-            wake()
-          }}
-          onPointerLeave={(event) => {
-            onPointerLeave?.(event)
-
-            /**
-             * A finger lifting fires pointerleave too, so hiding here on touch
-             * flashed the controls off after every tap and made the next tap
-             * only reveal them. On touch the idle timer hides them instead.
-             */
-            if (event.pointerType !== "mouse") return
-            clearTimeout(timer.current)
-            setActive(false)
-          }}
-          onKeyDown={handleKeyDown}
+          data-bobine=""
+          data-bobine-ready={nativeFallback ? undefined : ""}
+          {...attributes}
+          className={cx("group/media", className)}
+          onPointerMove={chain(onPointerMove, controller.handlers.pointermove)}
+          onPointerDown={chain(onPointerDown, controller.handlers.pointerdown)}
+          onPointerLeave={chain(onPointerLeave, controller.handlers.pointerleave)}
+          onKeyDown={chain(onKeyDown, controller.handlers.keydown)}
           {...props}
         />
       </MediaOptionsContext.Provider>
     </MediaContext.Provider>
   )
-}
+})
 
 /* --------------------------------- Media ---------------------------------- */
-
-/**
- * Attaches a source the element can't play natively (HLS, DASH, MSE).
- * Return a cleanup function to tear the adapter down when `src` changes.
- */
-type MediaSourceLoader = (media: HTMLMediaElement, src: string) => void | (() => void)
 
 type MediaElementProps<T> = T & {
   /** Custom source adapter, e.g. `hlsLoader` from `@/lib/media-hls`. */
@@ -238,12 +235,12 @@ type MediaElementProps<T> = T & {
 }
 
 function useMediaElement<E extends HTMLMediaElement>(
-  ref: React.Ref<E> | undefined,
+  ref: React.ForwardedRef<E>,
   src: string | undefined,
   loader: MediaSourceLoader | undefined
 ) {
   const store = useMediaStore()
-  const mediaRef = useComposedRefs(ref, store.attach)
+  const mediaRef = useComposedRefs<E>(ref, store.attach as (el: E | null) => void)
 
   React.useEffect(() => {
     const media = store.getMedia()
@@ -254,10 +251,14 @@ function useMediaElement<E extends HTMLMediaElement>(
   return mediaRef
 }
 
-type MediaVideoProps = MediaElementProps<React.ComponentProps<"video">>
+type MediaVideoProps = MediaElementProps<React.ComponentPropsWithoutRef<"video">>
 
-function MediaVideo({ className, ref, src, loader, ...props }: MediaVideoProps) {
+const MediaVideo = React.forwardRef<HTMLVideoElement, MediaVideoProps>(function MediaVideo(
+  { src, loader, ...props },
+  ref
+) {
   const mediaRef = useMediaElement(ref, typeof src === "string" ? src : undefined, loader)
+  const { nativeFallback } = React.useContext(MediaOptionsContext)
   return (
     <video
       ref={mediaRef}
@@ -266,21 +267,19 @@ function MediaVideo({ className, ref, src, loader, ...props }: MediaVideoProps) 
       preload="metadata"
       {...props}
       src={loader ? undefined : src}
-      controls={false}
-      className={cn(
-        /* WebKit forces its own controls on when the host app disallows inline
-           playback (some iOS in-app browsers), even without `controls` */
-        "block [&::-webkit-media-controls]:hidden! [&::-webkit-media-controls-start-playback-button]:hidden!",
-        className
-      )}
+      controls={nativeFallback}
     />
   )
-}
+})
 
-type MediaAudioProps = MediaElementProps<React.ComponentProps<"audio">>
+type MediaAudioProps = MediaElementProps<React.ComponentPropsWithoutRef<"audio">>
 
-function MediaAudio({ ref, src, loader, ...props }: MediaAudioProps) {
+const MediaAudio = React.forwardRef<HTMLAudioElement, MediaAudioProps>(function MediaAudio(
+  { src, loader, ...props },
+  ref
+) {
   const mediaRef = useMediaElement(ref, typeof src === "string" ? src : undefined, loader)
+  const { nativeFallback } = React.useContext(MediaOptionsContext)
   return (
     <audio
       ref={mediaRef}
@@ -288,50 +287,31 @@ function MediaAudio({ ref, src, loader, ...props }: MediaAudioProps) {
       preload="metadata"
       {...props}
       src={loader ? undefined : src}
-      controls={false}
+      controls={nativeFallback}
     />
   )
-}
+})
 
 /* -------------------------------- Controls -------------------------------- */
-
-/* on touch, an invisible 36px hit area around the 28px button; looks the same */
-const buttonClass =
-  "pointer-coarse:after:absolute pointer-coarse:after:-inset-1 pointer-coarse:after:content-[''] group/media-button relative inline-grid size-7 shrink-0 cursor-pointer place-items-center rounded-md outline-none transition-[background-color,scale,opacity] duration-150 ease-media hover:bg-current/15 focus-visible:ring-2 focus-visible:ring-current/60 motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 type MediaTooltipAlign = "start" | "center" | "end"
 
 /**
  * The label over a control. Decorative: the control already carries the same
- * text as its accessible name. Hover shows it after a short delay and hides it
- * at once; keyboard focus shows it straight away. Touch never shows it, since
- * the hover variants only apply to pointers that can hover.
+ * text as its accessible name.
  */
 function MediaTooltip({ label, shortcut, align = "center" }: { label: React.ReactNode; shortcut?: string; align?: MediaTooltipAlign }) {
   const { tooltips, hotkeys } = React.useContext(MediaOptionsContext)
   if (!tooltips || !label) return null
   return (
-    <span
-      aria-hidden="true"
-      data-slot="media-tooltip"
-      className={cn(
-        "pointer-events-none absolute bottom-full mb-2 flex items-center gap-1.5 rounded-md bg-foreground px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap text-background opacity-0",
-        "transition-[opacity,translate] duration-150 ease-media motion-safe:translate-y-0.5 motion-reduce:transition-none",
-        "group-hover/media-button:translate-y-0 group-hover/media-button:opacity-100 group-hover/media-button:delay-300",
-        "group-focus-visible/media-button:translate-y-0 group-focus-visible/media-button:opacity-100",
-        "group-aria-expanded/media-button:hidden",
-        align === "start" && "left-0",
-        align === "center" && "left-1/2 -translate-x-1/2",
-        align === "end" && "right-0"
-      )}
-    >
+    <span aria-hidden="true" data-slot="media-tooltip" data-align={align} className="bobine-tooltip">
       {label}
-      {hotkeys && shortcut && <kbd className="font-mono opacity-60">{shortcut}</kbd>}
+      {hotkeys && shortcut && <kbd>{shortcut}</kbd>}
     </span>
   )
 }
 
-type MediaButtonProps = React.ComponentProps<"button"> & {
+type MediaButtonProps = React.ComponentPropsWithoutRef<"button"> & {
   /** Tooltip text, shown when the root has `tooltips`. `false` hides it. */
   tooltip?: React.ReactNode
   /** Shortcut shown beside the tooltip when the root has `hotkeys`. */
@@ -340,55 +320,70 @@ type MediaButtonProps = React.ComponentProps<"button"> & {
   tooltipAlign?: MediaTooltipAlign
 }
 
-function MediaButton({ className, type = "button", tooltip, shortcut, tooltipAlign, children, ...props }: MediaButtonProps) {
+const MediaButton = React.forwardRef<HTMLButtonElement, MediaButtonProps>(function MediaButton(
+  { className, type = "button", tooltip, shortcut, tooltipAlign, children, ...props },
+  ref
+) {
   return (
-    <button type={type} data-slot="media-button" className={cn(buttonClass, className)} {...props}>
+    <button ref={ref} type={type} data-slot="media-button" className={cx("bobine-button", className)} {...props}>
       {children}
       <MediaTooltip label={tooltip} shortcut={shortcut} align={tooltipAlign} />
     </button>
   )
-}
+})
 
 function IconSwap({ show, a, b }: { show: "a" | "b"; a: React.ReactNode; b: React.ReactNode }) {
-  const layer =
-    "col-start-1 row-start-1 grid place-items-center transition-[opacity,scale,filter] duration-200 ease-media motion-reduce:transition-none"
   return (
-    <span className="grid">
-      <span className={cn(layer, show === "a" ? "opacity-100" : "scale-50 opacity-0 blur-[2px]")}>{a}</span>
-      <span className={cn(layer, show === "b" ? "opacity-100" : "scale-50 opacity-0 blur-[2px]")}>{b}</span>
+    <span className="bobine-swap">
+      <span data-on={show === "a" || undefined}>{a}</span>
+      <span data-on={show === "b" || undefined}>{b}</span>
     </span>
   )
 }
 
-function MediaPlayButton({ onClick, ...props }: MediaButtonProps) {
+const MediaPlayButton = React.forwardRef<HTMLButtonElement, MediaButtonProps>(function MediaPlayButton(
+  { onClick, className, ...props },
+  ref
+) {
   const store = useMediaStore()
+  const labels = useMediaLabels()
   const paused = useMedia((s) => s.paused)
   const hasSource = useMedia((s) => s.hasSource)
+  const label = paused ? labels.play : labels.pause
   return (
     <MediaButton
-      aria-label={paused ? "Play" : "Pause"}
-      tooltip={paused ? "Play" : "Pause"}
+      ref={ref}
+      aria-label={label}
+      tooltip={label}
       shortcut="K"
       disabled={!hasSource}
+      className={cx("bobine-play", className)}
       onClick={(event) => {
         onClick?.(event)
-        store.toggle()
+        void store.toggle()
       }}
       {...props}
     >
       <IconSwap show={paused ? "a" : "b"} a={<PlayIcon />} b={<PauseIcon />} />
     </MediaButton>
   )
-}
+})
 
-function MediaMuteButton({ onClick, ...props }: MediaButtonProps) {
+const MediaMuteButton = React.forwardRef<HTMLButtonElement, MediaButtonProps>(function MediaMuteButton(
+  { onClick, className, ...props },
+  ref
+) {
   const store = useMediaStore()
+  const labels = useMediaLabels()
   const muted = useMedia((s) => s.muted || s.volume === 0)
+  const label = muted ? labels.unmute : labels.mute
   return (
     <MediaButton
-      aria-label={muted ? "Unmute" : "Mute"}
-      tooltip={muted ? "Unmute" : "Mute"}
+      ref={ref}
+      aria-label={label}
+      tooltip={label}
       shortcut="M"
+      className={cx("bobine-mute", className)}
       onClick={(event) => {
         onClick?.(event)
         store.toggleMute()
@@ -398,123 +393,120 @@ function MediaMuteButton({ onClick, ...props }: MediaButtonProps) {
       <VolumeIcon muted={muted} />
     </MediaButton>
   )
-}
+})
 
-function MediaFullscreenButton({ onClick, ...props }: MediaButtonProps) {
+const MediaFullscreenButton = React.forwardRef<HTMLButtonElement, MediaButtonProps>(function MediaFullscreenButton(
+  { onClick, className, ...props },
+  ref
+) {
   const store = useMediaStore()
+  const labels = useMediaLabels()
   const fullscreen = useMedia((s) => s.fullscreen)
   return (
     <MediaButton
-      aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-      tooltip={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+      ref={ref}
+      aria-label={fullscreen ? labels.exitFullscreen : labels.enterFullscreen}
+      tooltip={fullscreen ? labels.exitFullscreen : labels.fullscreen}
       shortcut="F"
+      className={cx("bobine-fullscreen", className)}
       onClick={(event) => {
         onClick?.(event)
-        store.toggleFullscreen()
+        void store.toggleFullscreen()
       }}
       {...props}
     >
       <IconSwap show={fullscreen ? "b" : "a"} a={<EnterFullscreenIcon />} b={<ExitFullscreenIcon />} />
     </MediaButton>
   )
-}
+})
 
 const subscribeNoop = () => () => {}
 
-function MediaPictureInPictureButton({ onClick, ...props }: MediaButtonProps) {
-  const store = useMediaStore()
-  const active = useMedia((s) => s.pictureInPicture)
-  const supported = React.useSyncExternalStore(
-    subscribeNoop,
-    () => "pictureInPictureEnabled" in document && document.pictureInPictureEnabled,
-    () => false
-  )
-  if (!supported) return null
-  return (
-    <MediaButton
-      aria-label={active ? "Exit picture in picture" : "Enter picture in picture"}
-      aria-pressed={active}
-      tooltip={active ? "Exit picture in picture" : "Picture in picture"}
-      shortcut="I"
-      onClick={(event) => {
-        onClick?.(event)
-        store.togglePictureInPicture()
-      }}
-      {...props}
-    >
-      <PictureInPictureIcon />
-    </MediaButton>
-  )
-}
+const MediaPictureInPictureButton = React.forwardRef<HTMLButtonElement, MediaButtonProps>(
+  function MediaPictureInPictureButton({ onClick, className, ...props }, ref) {
+    const store = useMediaStore()
+    const labels = useMediaLabels()
+    const active = useMedia((s) => s.pictureInPicture)
+    const supported = React.useSyncExternalStore(
+      subscribeNoop,
+      () => "pictureInPictureEnabled" in document && document.pictureInPictureEnabled,
+      () => false
+    )
+    if (!supported) return null
+    return (
+      <MediaButton
+        ref={ref}
+        aria-label={active ? labels.exitPictureInPicture : labels.enterPictureInPicture}
+        aria-pressed={active}
+        tooltip={active ? labels.exitPictureInPicture : labels.pictureInPicture}
+        shortcut="I"
+        className={cx("bobine-pip", className)}
+        onClick={(event) => {
+          onClick?.(event)
+          void store.togglePictureInPicture()
+        }}
+        {...props}
+      >
+        <PictureInPictureIcon />
+      </MediaButton>
+    )
+  }
+)
 
 type MediaPlaybackRateButtonProps = MediaButtonProps & {
   /** Speeds a click cycles through, in order. */
   rates?: number[]
 }
 
-function MediaPlaybackRateButton({
-  rates = [1, 1.25, 1.5, 2, 0.75],
-  className,
-  style,
-  onClick,
-  ...props
-}: MediaPlaybackRateButtonProps) {
-  const store = useMediaStore()
-  const rate = useMedia((s) => s.playbackRate)
+const MediaPlaybackRateButton = React.forwardRef<HTMLButtonElement, MediaPlaybackRateButtonProps>(
+  function MediaPlaybackRateButton({ rates = [1, 1.25, 1.5, 2, 0.75], className, style, onClick, ...props }, ref) {
+    const store = useMediaStore()
+    const labels = useMediaLabels()
+    const rate = useMedia((s) => s.playbackRate)
 
-  /**
-   * Sized for the longest label, so cycling 1x to 0.75x never moves the
-   * controls beside it. The font is mono, so characters measure exactly. A
-   * variable rather than an inline width, so a w-* class still overrides it.
-   */
-  const chars = Math.max(...[...rates, rate].map((r) => `${r}×`.length))
-  return (
-    <MediaButton
-      aria-label={`Playback speed ${rate}x`}
-      tooltip="Playback speed"
-      dir="ltr"
-      className={cn("w-(--media-rate-width) min-w-7 px-1.5 font-mono text-xs tabular-nums", className)}
-      style={{ "--media-rate-width": `calc(${chars}ch + 0.75rem)`, ...style } as React.CSSProperties}
-      onClick={(event) => {
-        onClick?.(event)
-        const index = rates.indexOf(rate)
-        store.setPlaybackRate(rates[(index + 1) % rates.length])
-      }}
-      {...props}
-    >
-      {`${rate}×`}
-    </MediaButton>
-  )
-}
-
-/* -------------------------------- Controls -------------------------------- */
+    /**
+     * Sized for the longest label, so cycling 1x to 0.75x never moves the
+     * controls beside it. The font is mono, so characters measure exactly. A
+     * variable rather than an inline width, so a width class still overrides it.
+     */
+    const chars = Math.max(...[...rates, rate].map((r) => `${r}×`.length))
+    return (
+      <MediaButton
+        ref={ref}
+        aria-label={labels.speedValue(rate)}
+        tooltip={labels.playbackSpeed}
+        dir="ltr"
+        className={cx("bobine-rate", className)}
+        style={{ "--bobine-rate-width": `calc(${chars}ch + 0.75rem)`, ...style } as React.CSSProperties}
+        onClick={(event) => {
+          onClick?.(event)
+          const index = rates.indexOf(rate)
+          store.setPlaybackRate(rates[(index + 1) % rates.length])
+        }}
+        {...props}
+      >
+        {`${rate}×`}
+      </MediaButton>
+    )
+  }
+)
 
 /**
- * Bar that reveals while the pointer is active, playback is paused,
- * or keyboard focus is inside the player.
+ * Bar that reveals while the pointer is active, playback is paused, or
+ * keyboard focus is inside the player.
  */
-type MediaControlsProps = React.ComponentProps<"div">
+type MediaControlsProps = React.ComponentPropsWithoutRef<"div">
 
-function MediaControls({ className, ...props }: MediaControlsProps) {
-  return (
-    <div
-      data-slot="media-controls"
-      className={cn(
-        "flex items-center transition-[opacity,translate] duration-200 ease-media motion-reduce:transition-none",
-        "pointer-events-none translate-y-2 opacity-0",
-        "group-data-active/media:pointer-events-auto group-data-active/media:translate-y-0 group-data-active/media:opacity-100",
-        "group-has-focus-visible/media:pointer-events-auto group-has-focus-visible/media:translate-y-0 group-has-focus-visible/media:opacity-100",
-        "group-data-paused/media:group-data-started/media:pointer-events-auto group-data-paused/media:group-data-started/media:translate-y-0 group-data-paused/media:group-data-started/media:opacity-100",
-        className
-      )}
-      {...props}
-    />
-  )
-}
+const MediaControls = React.forwardRef<HTMLDivElement, MediaControlsProps>(function MediaControls(
+  { className, ...props },
+  ref
+) {
+  return <div ref={ref} data-slot="media-controls" className={cx("bobine-controls", className)} {...props} />
+})
 
 /* --------------------------------- Surface -------------------------------- */
 
-type MediaSurfaceProps = React.ComponentProps<"button"> & {
+type MediaSurfaceProps = React.ComponentPropsWithoutRef<"button"> & {
   /** Seconds a double-tap on either half seeks by. 0 disables it. */
   doubleTapSeek?: number
   /** Double-click with a mouse toggles fullscreen. */
@@ -523,106 +515,61 @@ type MediaSurfaceProps = React.ComponentProps<"button"> & {
   indicatorClassName?: string
 }
 
-const DOUBLE_TAP_MS = 280
-
 /**
  * Full-bleed click target under the controls. Click toggles playback; on touch,
  * the first tap reveals controls and a double-tap on either half seeks.
  */
-function MediaSurface({
-  className,
-  doubleTapSeek = 10,
-  doubleClickFullscreen = true,
-  indicatorClassName,
-  onClick,
-  onDoubleClick,
-  onPointerDown,
-  children,
-  ...props
-}: MediaSurfaceProps) {
+const MediaSurface = React.forwardRef<HTMLButtonElement, MediaSurfaceProps>(function MediaSurface(
+  {
+    className,
+    doubleTapSeek = 10,
+    doubleClickFullscreen = true,
+    indicatorClassName,
+    onClick,
+    onDoubleClick,
+    onPointerDown,
+    children,
+    ...props
+  },
+  ref
+) {
   const store = useMediaStore()
+  const labels = useMediaLabels()
   const paused = useMedia((s) => s.paused)
-  const pointer = React.useRef({ type: "mouse", revealOnly: false, lastTap: 0 })
-  const tapTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
-  const flashTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
-  const [flash, setFlash] = React.useState<{ side: "back" | "forward"; count: number } | null>(null)
-
-  React.useEffect(
-    () => () => {
-      clearTimeout(tapTimer.current)
-      clearTimeout(flashTimer.current)
-    },
-    []
+  const surfaceEl = React.useRef<HTMLButtonElement>(null)
+  const surfaceRef = useComposedRefs(ref, surfaceEl)
+  const settings = useLatest({ doubleTapSeek, doubleClickFullscreen })
+  const latestLabels = useLatest(labels)
+  const [controller] = React.useState(() =>
+    createSurfaceController(store, () => settings.current, () => latestLabels.current)
   )
 
-  const showFlash = (side: "back" | "forward") => {
-    setFlash((prev) => ({ side, count: prev?.side === side ? prev.count + 1 : 1 }))
-    clearTimeout(flashTimer.current)
-    flashTimer.current = setTimeout(() => setFlash(null), 650)
-  }
-
-  const handleTouchTap = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const now = performance.now()
-    const { revealOnly, lastTap } = pointer.current
-    if (doubleTapSeek > 0 && now - lastTap < DOUBLE_TAP_MS) {
-      clearTimeout(tapTimer.current)
-      pointer.current.lastTap = now
-      const rect = event.currentTarget.getBoundingClientRect()
-      const side = event.clientX - rect.left < rect.width / 2 ? "back" : "forward"
-      store.seekBy(side === "back" ? -doubleTapSeek : doubleTapSeek)
-      showFlash(side)
-      return
-    }
-    pointer.current.lastTap = now
-    if (revealOnly) return
-    // Wait to see whether this tap becomes a double-tap before toggling.
-    clearTimeout(tapTimer.current)
-    tapTimer.current = setTimeout(() => store.toggle(), doubleTapSeek > 0 ? DOUBLE_TAP_MS : 0)
-  }
+  React.useEffect(() => {
+    const surface = surfaceEl.current
+    if (!surface) return
+    return controller.attach(surface)
+  }, [controller])
 
   return (
     <button
+      ref={surfaceRef}
       type="button"
       data-slot="media-surface"
-      aria-label={paused ? "Play" : "Pause"}
-      className={cn("absolute inset-0 cursor-[inherit] outline-none", className)}
-      onPointerDown={(event) => {
-        onPointerDown?.(event)
-        const root = event.currentTarget.closest("[data-slot='media-root']")
-        pointer.current.type = event.pointerType
-        // On touch, the first tap while playing reveals controls instead of pausing.
-        pointer.current.revealOnly =
-          event.pointerType !== "mouse" && !store.getState().paused && !root?.hasAttribute("data-active")
-      }}
-      onClick={(event) => {
-        onClick?.(event)
-        // Keyboard activation reports detail 0 and always toggles.
-        if (event.detail !== 0 && pointer.current.type !== "mouse") {
-          handleTouchTap(event)
-          return
-        }
-        store.toggle()
-      }}
-      onDoubleClick={(event) => {
-        onDoubleClick?.(event)
-        if (doubleClickFullscreen && pointer.current.type === "mouse") store.toggleFullscreen()
-      }}
+      aria-label={paused ? labels.play : labels.pause}
+      className={cx("bobine-surface", className)}
+      onPointerDown={chain(onPointerDown, controller.handlers.pointerdown)}
+      onClick={chain(onClick, controller.handlers.click)}
+      onDoubleClick={chain(onDoubleClick, controller.handlers.dblclick)}
       {...props}
     >
       {doubleTapSeek > 0 && (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-between px-[8%]">
+        <span aria-hidden="true" className="bobine-seek-indicators">
           {(["back", "forward"] as const).map((side) => (
-            <span
-              key={side}
-              data-show={flash?.side === side || undefined}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-xs tabular-nums opacity-0 scale-90 transition-[opacity,scale] duration-200 ease-media data-show:scale-100 data-show:opacity-100 motion-reduce:transition-none",
-                side === "forward" && "flex-row-reverse",
-                indicatorClassName
-              )}
-            >
-              <SeekIcon direction={side} className="size-3.5" />
-              {`${(flash?.side === side ? flash.count : 1) * doubleTapSeek}s`}
+            <span key={side} data-seek-indicator={side} className={cx("bobine-seek-indicator", indicatorClassName)}>
+              <SeekIcon direction={side} />
+
+              {/* the surface controller writes the amount */}
+              <span data-seek-amount="" />
             </span>
           ))}
         </span>
@@ -630,11 +577,11 @@ function MediaSurface({
       {children}
     </button>
   )
-}
+})
 
-/* ---------------------------------- Seek ---------------------------------- */
+/* --------------------------------- Sliders -------------------------------- */
 
-type MediaSeekProps = Omit<React.ComponentProps<"div">, "children"> & {
+type MediaSeekProps = Omit<React.ComponentPropsWithoutRef<"div">, "children"> & {
   /** Seconds moved per arrow key press. */
   step?: number
   /** Show a time tooltip while hovering. */
@@ -642,239 +589,119 @@ type MediaSeekProps = Omit<React.ComponentProps<"div">, "children"> & {
   previewClassName?: string
 }
 
-function MediaSeek({
-  className,
-  step = 5,
-  preview = true,
-  previewClassName,
-  ...props
-}: MediaSeekProps) {
+function useSlider(kind: "seek" | "volume", settings: { step?: number; orientation?: "horizontal" | "vertical" }) {
   const store = useMediaStore()
-  const duration = useMedia((s) => s.duration)
-  const bufferedEnd = useMedia((s) => s.bufferedEnd)
-  const currentTime = useMedia((s) => Math.floor(s.currentTime))
-  const fillRef = React.useRef<HTMLDivElement>(null)
-  const scrub = React.useRef<{ resume: boolean } | null>(null)
-  const [hover, setHover] = React.useState<number | null>(null)
+  const labels = useMediaLabels()
+  const el = React.useRef<HTMLDivElement>(null)
+  const latest = useLatest(settings)
+  const latestLabels = useLatest(labels)
+  const [controller] = React.useState(() =>
+    createSliderController(store, kind, () => latest.current, () => latestLabels.current)
+  )
 
   React.useEffect(() => {
-    let frame = 0
-    const draw = () => {
-      cancelAnimationFrame(frame)
-      const media = store.getMedia()
-      const { duration, paused } = store.getState()
-      if (!scrub.current && fillRef.current) {
-        const progress = duration ? clamp((media?.currentTime ?? 0) / duration) : 0
-        fillRef.current.style.transform = `scaleX(${progress})`
-      }
-      if (!paused) frame = requestAnimationFrame(draw)
-    }
-    draw()
-    const unsubscribe = store.subscribe(draw)
-    return () => {
-      unsubscribe()
-      cancelAnimationFrame(frame)
-    }
-  }, [store])
+    const node = el.current
+    if (!node) return
+    return controller.attach(node)
+  }, [controller])
 
-  const ratioFromEvent = (event: React.PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    return clamp((event.clientX - rect.left) / rect.width)
-  }
+  /* new labels change the announced text */
+  React.useEffect(() => controller.refresh(), [controller, labels])
 
-  const seekToRatio = (ratio: number) => {
-    if (fillRef.current) fillRef.current.style.transform = `scaleX(${ratio})`
-    store.seek(ratio * store.getState().duration)
-  }
-
-  const endScrub = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!scrub.current) return
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    const { resume } = scrub.current
-    scrub.current = null
-    if (resume) store.play()
-  }
-
-  return (
-    <div
-      role="slider"
-      tabIndex={0}
-      aria-label="Seek"
-      aria-valuemin={0}
-      aria-valuemax={Math.floor(duration)}
-      aria-valuenow={currentTime}
-      aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
-      data-slot="media-seek"
-      className={cn(
-        /* on touch, an invisible 44px-tall hit area around the 20px bar */
-        "group/seek relative flex h-5 min-w-0 grow cursor-pointer touch-none items-center rounded-full outline-none select-none pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-3 pointer-coarse:before:content-['']",
-        className
-      )}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        scrub.current = { resume: !store.getState().paused }
-        store.pause()
-        seekToRatio(ratioFromEvent(event))
-      }}
-      onPointerMove={(event) => {
-        const ratio = ratioFromEvent(event)
-        if (event.pointerType === "mouse") setHover(ratio)
-        if (scrub.current) seekToRatio(ratio)
-      }}
-      onPointerUp={endScrub}
-
-      /**
-       * The system can take a touch away mid-drag (an edge swipe, an incoming
-       * call). Without this the bar stayed in scrub mode: paused, with the
-       * fill frozen, because the draw loop skips while scrubbing.
-       */
-      onPointerCancel={endScrub}
-      onPointerLeave={() => setHover(null)}
-      onKeyDown={(event) => {
-        const { currentTime, duration } = store.getState()
-        const moves: Record<string, number> = {
-          ArrowLeft: currentTime - step,
-          ArrowDown: currentTime - step,
-          ArrowRight: currentTime + step,
-          ArrowUp: currentTime + step,
-          PageDown: currentTime - duration / 10,
-          PageUp: currentTime + duration / 10,
-          Home: 0,
-          End: duration,
-        }
-        if (!(event.key in moves)) return
-        event.preventDefault()
-        event.stopPropagation()
-        store.seek(moves[event.key])
-      }}
-      {...props}
-    >
-      <div className="relative h-1 w-full overflow-hidden rounded-full bg-current/25 transition-[height] duration-150 ease-media group-hover/seek:h-1.5 group-focus-visible/seek:h-1.5 group-active/seek:h-1.5 motion-reduce:transition-none">
-        <div
-          className="absolute inset-0 origin-left bg-current/25 transition-transform duration-300 ease-media"
-          style={{ transform: `scaleX(${duration ? clamp(bufferedEnd / duration) : 0})` }}
-        />
-        <div ref={fillRef} className="absolute inset-0 origin-left bg-current" style={{ transform: "scaleX(0)" }} />
-      </div>
-      <span className="pointer-events-none absolute inset-0 rounded-full ring-current/60 group-focus-visible/seek:ring-2" />
-      {preview && hover !== null && duration > 0 && (
-        <span
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute bottom-full mb-1.5 -translate-x-1/2 rounded-md bg-foreground px-1.5 py-0.5 font-mono text-[11px] leading-4 text-background tabular-nums",
-            previewClassName
-          )}
-          style={{ left: `${hover * 100}%` }}
-        >
-          {formatTime(hover * duration, duration)}
-        </span>
-      )}
-    </div>
-  )
+  return { el, controller, labels }
 }
 
-/* --------------------------------- Volume --------------------------------- */
+const MediaSeek = React.forwardRef<HTMLDivElement, MediaSeekProps>(function MediaSeek(
+  { className, step = 5, preview = true, previewClassName, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onKeyDown, ...props },
+  ref
+) {
+  const { el, controller, labels } = useSlider("seek", { step })
+  const sliderRef = useComposedRefs(ref, el)
+  const { handlers } = controller
+  return (
+    <div
+      ref={sliderRef}
+      role="slider"
+      tabIndex={0}
+      aria-label={labels.seek}
+      aria-valuemin={0}
+      aria-valuemax={0}
 
-type MediaVolumeProps = Omit<React.ComponentProps<"div">, "children"> & {
+      /* starting values for the server HTML. The controller writes the live
+         ones, so playback never re-renders this part */
+      aria-valuenow={0}
+      data-slot="media-seek"
+      className={cx("bobine-slider bobine-seek", className)}
+      onPointerDown={chain(onPointerDown, handlers.pointerdown)}
+      onPointerMove={chain(onPointerMove, handlers.pointermove)}
+      onPointerUp={chain(onPointerUp, handlers.pointerup)}
+      onPointerCancel={chain(onPointerCancel, handlers.pointercancel)}
+      onPointerLeave={chain(onPointerLeave, handlers.pointerleave)}
+      onKeyDown={chain(onKeyDown, handlers.keydown)}
+      {...props}
+    >
+      <span className="bobine-slider-track">
+        <span data-buffer="" />
+        <span data-fill="" />
+      </span>
+      <span className="bobine-slider-ring" />
+      {preview && <span aria-hidden="true" data-preview="" hidden className={cx("bobine-seek-preview", previewClassName)} />}
+    </div>
+  )
+})
+
+type MediaVolumeProps = Omit<React.ComponentPropsWithoutRef<"div">, "children"> & {
   /** "vertical" fills from the bottom, for a slider in a popover. */
   orientation?: "horizontal" | "vertical"
 }
 
-function MediaVolume({ orientation = "horizontal", className, ...props }: MediaVolumeProps) {
-  const store = useMediaStore()
-  const volume = useMedia((s) => (s.muted ? 0 : s.volume))
-  const dragging = React.useRef(false)
-  const vertical = orientation === "vertical"
-
-  const setFromEvent = (event: React.PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    store.setVolume(
-      clamp(vertical ? (rect.bottom - event.clientY) / rect.height : (event.clientX - rect.left) / rect.width)
-    )
-  }
-
+const MediaVolume = React.forwardRef<HTMLDivElement, MediaVolumeProps>(function MediaVolume(
+  { orientation = "horizontal", className, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, ...props },
+  ref
+) {
+  const { el, controller, labels } = useSlider("volume", { orientation })
+  const sliderRef = useComposedRefs(ref, el)
+  const { handlers } = controller
   return (
     <div
+      ref={sliderRef}
       role="slider"
       tabIndex={0}
-      aria-label="Volume"
+      aria-label={labels.volume}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(volume * 100)}
-      aria-valuetext={`${Math.round(volume * 100)}%`}
+      aria-valuenow={100}
       aria-orientation={orientation}
       data-slot="media-volume"
-      className={cn(
-        "group/volume relative flex shrink-0 cursor-pointer touch-none outline-none select-none",
-        vertical ? "h-16 w-5 justify-center" : "h-5 w-16 items-center",
-        className
-      )}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        dragging.current = true
-        setFromEvent(event)
-      }}
-      onPointerMove={(event) => dragging.current && setFromEvent(event)}
-      onPointerUp={(event) => {
-        dragging.current = false
-        event.currentTarget.releasePointerCapture(event.pointerId)
-      }}
-
-      /* a drag the system takes away must end here too, or it stays live */
-      onPointerCancel={() => {
-        dragging.current = false
-      }}
-      onKeyDown={(event) => {
-        const moves: Record<string, number> = {
-          ArrowLeft: volume - 0.1,
-          ArrowDown: volume - 0.1,
-          ArrowRight: volume + 0.1,
-          ArrowUp: volume + 0.1,
-          PageDown: volume - 0.25,
-          PageUp: volume + 0.25,
-          Home: 0,
-          End: 1,
-        }
-        if (!(event.key in moves)) return
-        event.preventDefault()
-        event.stopPropagation()
-        store.setVolume(moves[event.key])
-      }}
+      className={cx("bobine-slider bobine-volume", className)}
+      onPointerDown={chain(onPointerDown, handlers.pointerdown)}
+      onPointerMove={chain(onPointerMove, handlers.pointermove)}
+      onPointerUp={chain(onPointerUp, handlers.pointerup)}
+      onPointerCancel={chain(onPointerCancel, handlers.pointercancel)}
+      onKeyDown={chain(onKeyDown, handlers.keydown)}
       {...props}
     >
-      <div
-        className={cn(
-          "relative overflow-hidden rounded-full bg-current/25 duration-150 ease-media motion-reduce:transition-none",
-          vertical
-            ? "h-full w-1 transition-[width] group-hover/volume:w-1.5 group-focus-visible/volume:w-1.5"
-            : "h-1 w-full transition-[height] group-hover/volume:h-1.5 group-focus-visible/volume:h-1.5"
-        )}
-      >
-        <div
-          className={cn("absolute inset-0 bg-current", vertical ? "origin-bottom" : "origin-left")}
-          style={{ transform: vertical ? `scaleY(${volume})` : `scaleX(${volume})` }}
-        />
-      </div>
-      <span className="pointer-events-none absolute inset-0 rounded-full ring-current/60 group-focus-visible/volume:ring-2" />
+      <span className="bobine-slider-track">
+        <span data-fill="" />
+      </span>
+      <span className="bobine-slider-ring" />
     </div>
   )
-}
+})
 
 /* ---------------------------------- Time ---------------------------------- */
 
-type MediaTimeProps = React.ComponentProps<"span"> & {
+type MediaTimeProps = React.ComponentPropsWithoutRef<"span"> & {
   type?: "current" | "duration" | "remaining"
   /** Click to show remaining time and back. "remaining" swaps with elapsed. */
   toggle?: boolean
 }
 
-const timeNames = { current: "elapsed", duration: "duration", remaining: "remaining" } as const
-
-function MediaTime({ type = "current", toggle = false, className, ...props }: MediaTimeProps) {
+const MediaTime = React.forwardRef<HTMLSpanElement, MediaTimeProps>(function MediaTime(
+  { type = "current", toggle = false, className, ...props },
+  ref
+) {
+  const labels = useMediaLabels()
   const [picked, setPicked] = React.useState(type)
   const shown = toggle ? picked : type
   const duration = useMedia((s) => s.duration)
@@ -892,46 +719,45 @@ function MediaTime({ type = "current", toggle = false, className, ...props }: Me
   const text = shown === "remaining" ? `-${time}` : time
   const other = type === "remaining" ? "current" : "remaining"
   const next = shown === type ? other : type
+  const name = { current: labels.timeElapsed, duration: labels.duration, remaining: labels.timeRemaining }[shown]
+  const show = { current: labels.showElapsed, duration: labels.showDuration, remaining: labels.showRemaining }[next]
 
   return (
-    <span data-slot="media-time" dir="ltr" className={cn("font-mono text-xs tabular-nums", className)} {...props}>
+    <span ref={ref} data-slot="media-time" dir="ltr" className={cx("bobine-time", className)} {...props}>
       {toggle ? (
-        <button
-          type="button"
-          aria-label={`${shown === "remaining" ? "Time remaining" : shown === "duration" ? "Duration" : "Time elapsed"} ${time}`}
-          onClick={() => setPicked(next)}
-          className="group/media-button relative cursor-pointer rounded-sm outline-none transition-colors duration-150 ease-media hover:text-current focus-visible:ring-2 focus-visible:ring-current/60"
-        >
+        <button type="button" aria-label={`${name} ${time}`} onClick={() => setPicked(next)} className="bobine-time-toggle">
           {text}
-          <MediaTooltip label={`Show ${timeNames[next]}`} />
+          <MediaTooltip label={show} />
         </button>
       ) : (
         text
       )}
     </span>
   )
-}
+})
 
 /* --------------------------------- Loading -------------------------------- */
 
-type MediaLoadingProps = React.ComponentProps<"span">
+type MediaLoadingProps = React.ComponentPropsWithoutRef<"span">
 
-function MediaLoading({ className, ...props }: MediaLoadingProps) {
+/** Buffering ring. The stylesheet shows it while playback waits for data. */
+const MediaLoading = React.forwardRef<HTMLSpanElement, MediaLoadingProps>(function MediaLoading(
+  { className, ...props },
+  ref
+) {
+  const labels = useMediaLabels()
   const waiting = useMedia((s) => s.waiting && !s.paused)
   return (
     <span
+      ref={ref}
       role="status"
-      aria-label={waiting ? "Loading" : undefined}
+      aria-label={waiting ? labels.loading : undefined}
       data-slot="media-loading"
-      className={cn(
-        "pointer-events-none size-6 rounded-full border-2 border-current/25 border-t-current transition-opacity duration-200 ease-media",
-        waiting ? "animate-spin opacity-100 delay-300" : "opacity-0",
-        className
-      )}
+      className={cx("bobine-loading", className)}
       {...props}
     />
   )
-}
+})
 
 /* -------------------------------- Captions -------------------------------- */
 
@@ -939,39 +765,44 @@ function MediaLoading({ className, ...props }: MediaLoadingProps) {
  * Renders active caption cues. Native rendering is disabled so cues can be
  * styled and can slide above the controls when they appear.
  */
-type MediaCaptionsProps = React.ComponentProps<"div">
+type MediaCaptionsProps = React.ComponentPropsWithoutRef<"div">
 
-function MediaCaptions({ className, ...props }: MediaCaptionsProps) {
+const emptyCues: string[] = []
+
+const MediaCaptions = React.forwardRef<HTMLDivElement, MediaCaptionsProps>(function MediaCaptions(
+  { className, ...props },
+  ref
+) {
   const cues = useMedia((s) => (s.textTrack === -1 ? emptyCues : s.cues))
   if (!cues.length) return null
   return (
-    <div
-      data-slot="media-captions"
-      className={cn("pointer-events-none flex flex-col items-center gap-1 text-center", className)}
-      {...props}
-    >
+    <div ref={ref} data-slot="media-captions" className={cx("bobine-captions", className)} {...props}>
       {cues.map((cue, i) => (
-        <span key={`${i}-${cue}`} dir="auto" className="whitespace-pre-line text-balance rounded-md px-2 py-0.5 box-decoration-clone">
+        <span key={`${i}-${cue}`} dir="auto">
           {cue}
         </span>
       ))}
     </div>
   )
-}
+})
 
-const emptyCues: string[] = []
-
-function MediaCaptionsButton({ onClick, ...props }: MediaButtonProps) {
+const MediaCaptionsButton = React.forwardRef<HTMLButtonElement, MediaButtonProps>(function MediaCaptionsButton(
+  { onClick, className, ...props },
+  ref
+) {
   const store = useMediaStore()
+  const labels = useMediaLabels()
   const available = useMedia((s) => s.textTracks.length > 0)
   const on = useMedia((s) => s.textTrack !== -1)
   if (!available) return null
   return (
     <MediaButton
-      aria-label="Captions"
+      ref={ref}
+      aria-label={labels.captions}
       aria-pressed={on}
-      tooltip={on ? "Captions off" : "Captions"}
+      tooltip={on ? labels.captionsOff : labels.captions}
       shortcut="C"
+      className={cx("bobine-captions-button", className)}
       onClick={(event) => {
         onClick?.(event)
         store.toggleCaptions()
@@ -981,11 +812,11 @@ function MediaCaptionsButton({ onClick, ...props }: MediaButtonProps) {
       <CaptionsIcon active={on} />
     </MediaButton>
   )
-}
+})
 
 /* -------------------------------- Settings -------------------------------- */
 
-type MediaSettingsProps = Omit<React.ComponentProps<"div">, "children"> & {
+type MediaSettingsProps = Omit<React.ComponentPropsWithoutRef<"div">, "children"> & {
   rates?: number[]
   /** Classes for the floating panel. */
   panelClassName?: string
@@ -995,85 +826,29 @@ type MediaSettingsProps = Omit<React.ComponentProps<"div">, "children"> & {
  * Popover with playback speed and caption track choices. Arrow keys move
  * between options; Escape or a click outside closes it.
  */
-function MediaSettings({ rates = [0.5, 0.75, 1, 1.25, 1.5, 2], className, panelClassName, ...props }: MediaSettingsProps) {
+const MediaSettings = React.forwardRef<HTMLDivElement, MediaSettingsProps>(function MediaSettings(
+  { rates = [0.5, 0.75, 1, 1.25, 1.5, 2], className, panelClassName, ...props },
+  ref
+) {
   const store = useMediaStore()
+  const labels = useMediaLabels()
   const rate = useMedia((s) => s.playbackRate)
   const tracks = useMedia((s) => s.textTracks)
   const textTrack = useMedia((s) => s.textTrack)
-  const [open, setOpen] = React.useState(false)
   const rootEl = React.useRef<HTMLDivElement>(null)
+  const settingsRef = useComposedRefs(ref, rootEl)
   const triggerEl = React.useRef<HTMLButtonElement>(null)
   const panelEl = React.useRef<HTMLDivElement>(null)
-  const listEl = React.useRef<HTMLDivElement>(null)
   const panelId = React.useId()
-
-  /**
-   * The player clips its children, so on a short player (a phone in portrait)
-   * a full-height panel lost its top rows. Cap the panel to the space above
-   * the trigger and let it scroll, and re-measure when the player resizes.
-   */
-  React.useLayoutEffect(() => {
-    const panel = panelEl.current
-    const list = listEl.current
-    const trigger = triggerEl.current
-    const player = rootEl.current?.closest<HTMLElement>("[data-slot='media-root']")
-    if (!open || !panel || !list || !trigger || !player) return
-
-    /**
-     * A hidden scrollbar gives no sign of more options, so the list's bottom
-     * edge fades. The fade is the distance left to scroll, capped at 24px, so
-     * it eases out with the scroll instead of snapping off at the end. It sits
-     * on the inner list, so the panel's edge and background stay whole.
-     */
-    const edge = () => {
-      const left = Math.min(24, list.scrollHeight - list.clientHeight - list.scrollTop)
-      list.style.maskImage = left > 1 ? `linear-gradient(to bottom, black calc(100% - ${left}px), rgb(0 0 0 / 0.3))` : ""
-    }
-    const fit = () => {
-      const space = trigger.getBoundingClientRect().top - player.getBoundingClientRect().top - 16
-      panel.style.maxHeight = `${Math.max(96, Math.min(288, space))}px`
-      edge()
-    }
-    fit()
-    const observer = new ResizeObserver(fit)
-    observer.observe(player)
-    list.addEventListener("scroll", edge, { passive: true })
-    return () => {
-      observer.disconnect()
-      list.removeEventListener("scroll", edge)
-    }
-  }, [open])
+  const [menu] = React.useState(createMenuController)
 
   React.useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (!rootEl.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener("pointerdown", onPointerDown)
-    rootEl.current?.querySelector<HTMLElement>("[aria-checked='true']")?.focus()
-    return () => document.removeEventListener("pointerdown", onPointerDown)
-  }, [open])
-
-  const close = () => {
-    setOpen(false)
-    triggerEl.current?.focus()
-  }
-
-  const onPanelKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.stopPropagation()
-      close()
-      return
-    }
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key]
-    if (!step) return
-    event.preventDefault()
-    event.stopPropagation()
-    const items = Array.from(rootEl.current?.querySelectorAll<HTMLElement>("[role='menuitemradio']") ?? [])
-    const index = items.indexOf(document.activeElement as HTMLElement)
-    const next = items[(index + step + items.length) % items.length]
-    next?.focus()
-  }
+    const root = rootEl.current
+    const trigger = triggerEl.current
+    const panel = panelEl.current
+    if (!root || !trigger || !panel) return
+    return menu.attach({ root, trigger, panel })
+  }, [menu])
 
   const option = (label: string, checked: boolean, select: () => void) => (
     <button
@@ -1082,74 +857,49 @@ function MediaSettings({ rates = [0.5, 0.75, 1, 1.25, 1.5, 2], className, panelC
       role="menuitemradio"
       aria-checked={checked}
       tabIndex={checked ? 0 : -1}
-      onClick={() => {
-        select()
-        close()
-      }}
-      className="flex min-h-8 w-full shrink-0 cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm leading-5 outline-none transition-colors duration-150 ease-media hover:bg-current/10 focus-visible:bg-current/15"
+      onClick={select}
+      className="bobine-menu-item"
     >
-      <span dir="auto" className="min-w-0">
-        {label}
-      </span>
-      <CheckIcon className={cn("size-3.5 shrink-0 transition-opacity duration-150", checked ? "opacity-100" : "opacity-0")} />
+      <span dir="auto">{label}</span>
+      <CheckIcon />
     </button>
   )
 
   return (
-    <div
-      ref={rootEl}
-      data-slot="media-settings"
-      data-open={open || undefined}
-      className={cn("relative", className)}
-      {...props}
-    >
+    <div ref={settingsRef} data-slot="media-settings" className={cx("bobine-settings", className)} {...props}>
       <MediaButton
         ref={triggerEl}
-        aria-label="Settings"
-        tooltip="Settings"
+        aria-label={labels.settings}
+        tooltip={labels.settings}
         aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((o) => !o)}
+        onClick={menu.triggerHandlers.click}
       >
-        <SettingsIcon className={cn("transition-transform duration-300 ease-media motion-reduce:transition-none", open && "rotate-90")} />
+        <SettingsIcon className="bobine-settings-icon" />
       </MediaButton>
-      {open && (
       <div
         ref={panelEl}
         id={panelId}
         role="menu"
-        aria-label="Playback settings"
-        onKeyDown={onPanelKeyDown}
-        className={cn(
-          "absolute right-0 bottom-full z-10 mb-2 flex max-h-72 w-48 origin-bottom-right flex-col overflow-hidden rounded-xl",
-          "transition-[opacity,translate,scale] duration-150 ease-media starting:translate-y-1 starting:scale-95 starting:opacity-0 motion-reduce:transition-none",
-          panelClassName
-        )}
+        aria-label={labels.playbackSettings}
+        hidden
+        className={cx("bobine-menu", panelClassName)}
+        onClick={chain(undefined, menu.panelHandlers.click)}
+        onKeyDown={chain(undefined, menu.panelHandlers.keydown)}
       >
-        <div
-          ref={listEl}
-          className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          <div role="group" aria-label="Speed" className="flex flex-col">
-            <span className="px-2 pt-1 pb-1.5 text-xs opacity-60">Speed</span>
-            <div className="grid grid-cols-3 gap-1">
+        <div data-menu-list="" className="bobine-menu-list">
+          <div role="group" aria-label={labels.speed} className="bobine-menu-group">
+            <span className="bobine-menu-label">{labels.speed}</span>
+            <div className="bobine-menu-grid">
               {rates.map((r) => (
                 <button
                   key={r}
                   type="button"
                   role="menuitemradio"
                   aria-checked={rate === r}
-                  aria-label={r === 1 ? "Normal speed" : `${r}× speed`}
+                  aria-label={r === 1 ? labels.normalSpeed : labels.speedOption(r)}
                   tabIndex={rate === r ? 0 : -1}
-                  onClick={() => {
-                    store.setPlaybackRate(r)
-                    close()
-                  }}
-                  className={cn(
-                    "h-8 cursor-pointer rounded-md text-sm tabular-nums outline-none transition-colors duration-150 ease-media hover:bg-current/10 focus-visible:ring-1 focus-visible:ring-current/40",
-                    rate === r && "bg-current/15"
-                  )}
+                  onClick={() => store.setPlaybackRate(r)}
+                  className="bobine-menu-rate"
                 >
                   {`${r}×`}
                 </button>
@@ -1157,49 +907,43 @@ function MediaSettings({ rates = [0.5, 0.75, 1, 1.25, 1.5, 2], className, panelC
             </div>
           </div>
           {tracks.length > 0 && (
-            <div role="group" aria-label="Captions" className="flex flex-col">
-              <span className="px-2 pt-1 pb-1.5 text-xs opacity-60">Captions</span>
-              {option("Off", textTrack === -1, () => store.setTextTrack(-1))}
-              {tracks.map((track, i) => option(track.label, textTrack === i, () => store.setTextTrack(i)))}
+            <div role="group" aria-label={labels.captions} className="bobine-menu-group">
+              <span className="bobine-menu-label">{labels.captions}</span>
+              {option(labels.off, textTrack === -1, () => store.setTextTrack(-1))}
+              {tracks.map((track, i) => option(track.label || labels.track(i), textTrack === i, () => store.setTextTrack(i)))}
             </div>
           )}
         </div>
       </div>
-      )}
     </div>
   )
-}
+})
 
 /* ---------------------------------- Error --------------------------------- */
 
-type MediaErrorMessageProps = Omit<React.ComponentProps<"div">, "children"> & {
+type MediaErrorMessageProps = Omit<React.ComponentPropsWithoutRef<"div">, "children"> & {
   /** Override the default message for a given MediaError. */
   message?: (error: MediaError) => React.ReactNode
 }
 
-function MediaErrorMessage({ className, message, ...props }: MediaErrorMessageProps) {
+const MediaErrorMessage = React.forwardRef<HTMLDivElement, MediaErrorMessageProps>(function MediaErrorMessage(
+  { className, message, ...props },
+  ref
+) {
   const store = useMediaStore()
+  const labels = useMediaLabels()
   const error = useMedia((s) => s.error)
   if (!error) return null
   return (
-    <div
-      role="alert"
-      data-slot="media-error"
-      className={cn("flex flex-col items-center justify-center gap-3 text-center", className)}
-      {...props}
-    >
-      <p className="text-pretty text-sm">{message ? message(error) : describeMediaError(error)}</p>
-      <button
-        type="button"
-        onClick={() => store.retry()}
-        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap outline-none ring-1 ring-current/25 transition-[background-color,scale] duration-150 ease-media hover:bg-current/10 focus-visible:ring-2 focus-visible:ring-current/60 motion-safe:active:scale-[0.96]"
-      >
-        <RetryIcon className="size-3.5" />
-        Try again
+    <div ref={ref} role="alert" data-slot="media-error" className={cx("bobine-error", className)} {...props}>
+      <p>{message ? message(error) : describeMediaError(error, labels)}</p>
+      <button type="button" onClick={() => store.retry()} className="bobine-retry">
+        <RetryIcon />
+        {labels.retry}
       </button>
     </div>
   )
-}
+})
 
 export {
   MediaRoot,
@@ -1223,6 +967,8 @@ export {
   MediaLoading,
   useMedia,
   useMediaStore,
+  useMediaLabels,
+  cx,
 }
 export type {
   MediaSourceLoader,
@@ -1241,4 +987,5 @@ export type {
   MediaCaptionsProps,
   MediaSettingsProps,
   MediaErrorMessageProps,
+  MediaLabels,
 }
