@@ -6,7 +6,7 @@ import { Kbd } from "@/components/site/kbd"
 import { PropsTable } from "@/components/site/props-table"
 import { Section } from "@/components/site/section"
 import { pageMetadata } from "@/lib/metadata"
-import { audioProps, docPage, MEDIA_FILE, parts, sections, shortcuts, videoProps } from "@/lib/docs"
+import { audioProps, docPage, elementAttributes, MEDIA_FILE, parts, sections, shortcuts, videoProps } from "@/lib/docs"
 
 const page = docPage("/docs/reference")
 
@@ -29,6 +29,10 @@ export default function Page() {
       <Section id={s.api.id} title={s.api.title} description={s.api.description}>
         <PropsTable component="VideoPlayer" props={videoProps} />
         <PropsTable component="AudioPlayer" props={audioProps} />
+      </Section>
+
+      <Section id={s.attributes.id} title={s.attributes.title} description={s.attributes.description}>
+        <PropsTable component="<bobine-video> and <bobine-audio>" props={elementAttributes} />
       </Section>
 
       <Section

@@ -199,7 +199,7 @@ export const sections = {
     id: "html",
     title: "Plain HTML",
     description:
-      "For a page without React or a bundler, use the custom elements. Wrap your media element and keep controls on it, so it plays before the script loads and without JavaScript. The player removes the native controls when it takes over. Players with the same group pause each other. persist-key, idle-timeout, hotkeys and tooltips work as the React props do. Audio also takes heading, description, artwork and show-speed. With a bundler, import \"bobinejs/element\" once.",
+      "For a page without React or a bundler, use the custom elements. Wrap your media element and keep controls on it, so it plays before the script loads and without JavaScript. The player removes the native controls when it takes over. Players with the same group pause each other. The Reference lists every attribute the elements read. With a bundler, import \"bobinejs/element\" once.",
   },
   labels: {
     id: "labels",
@@ -224,6 +224,12 @@ export const sections = {
     title: "API",
     description: "Each player takes every native prop of the element it wraps, except controls. These are the extra props.",
   },
+  attributes: {
+    id: "attributes",
+    title: "HTML attributes",
+    description:
+      "What <bobine-video> and <bobine-audio> read from their own tags. Attributes of the wrapped <video> or <audio> stay on that element and work as usual.",
+  },
   agents: {
     id: "agents",
     title: "Use with agents",
@@ -245,7 +251,7 @@ export const sections = {
 export const parts: readonly (readonly [name: string, description: string])[] = [
   [
     "MediaRoot",
-    "Owns the store. Takes labels and group. Exposes data-paused, data-playing, data-started, data-waiting, data-idle, data-fullscreen.",
+    "Owns the store. Takes labels, group, idleTimeout (milliseconds before the controls hide, 2000 by default) and hotkeys (false turns the shortcuts off). Exposes data-paused, data-playing, data-started, data-waiting, data-idle, data-fullscreen.",
   ],
   ["MediaVideo / MediaAudio", "The native element. Every native prop passes through."],
   ["MediaSurface", "Full-bleed click target. First tap on touch reveals controls."],
@@ -291,8 +297,8 @@ export const docPages = [
     href: "/docs/reference",
     md: "/docs/reference.md",
     title: "Reference",
-    description: "Every prop, part and keyboard shortcut.",
-    sections: ["api", "parts", "keyboard"],
+    description: "Every prop, HTML attribute, part and keyboard shortcut.",
+    sections: ["api", "attributes", "parts", "keyboard"],
   },
 ] as const satisfies readonly { href: string; md: string; title: string; description: string; sections: readonly SectionId[] }[]
 
@@ -341,6 +347,20 @@ export const videoProps: readonly Prop[] = [
     type: "boolean",
     description: "Keep the browser's controls in the server HTML until the player mounts, for pages that must work without JavaScript.",
   },
+]
+
+/* the attributes lib/media-element.ts reads, in the shape of the props tables */
+export const elementAttributes: readonly Prop[] = [
+  { name: "group", type: "string", description: "Players with the same group pause each other, so only one plays at a time." },
+  { name: "labels", type: "JSON", description: "Text for every control and announcement. Function labels are template strings. Keys you leave out stay in English." },
+  { name: "persist-key", type: "string", description: "Remember volume, mute and speed in localStorage under this key." },
+  { name: "idle-timeout", type: "number", description: "Milliseconds before the controls hide during playback. 2000 by default." },
+  { name: "hotkeys", type: "\"false\"", description: "Turns the keyboard shortcuts off. On by default." },
+  { name: "tooltips", type: "\"false\"", description: "Turns the control tooltips off. On by default." },
+  { name: "heading", type: "string", description: "Audio only. The main line beside the controls." },
+  { name: "description", type: "string", description: "Audio only. The muted line after the heading." },
+  { name: "artwork", type: "string", description: "Audio only. Cover image beside the controls and in OS media controls." },
+  { name: "show-speed", type: "boolean", description: "Audio only. Shows a playback speed toggle." },
 ]
 
 export const audioProps: readonly Prop[] = [
