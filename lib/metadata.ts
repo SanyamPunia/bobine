@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
 
 export const SITE_NAME = "bobine"
-export const SITE_TITLE = "bobine - drop-in media players for React"
+export const SITE_TITLE = "bobine - drop-in media players for React and HTML"
 export const SITE_DESCRIPTION =
-  "Swap <video> and <audio> for minimal, accessible players you own. Distributed as a shadcn registry."
+  "Swap <video> and <audio> for minimal, accessible players you own. For React and plain HTML, from a shadcn registry or the bobinejs package."
 
 /**
  * The social card, `public/og.jpg`, 1200 by 630. Set on every page through

@@ -2,6 +2,7 @@ import {
   agentPrompt,
   type DocPage,
   docPages,
+  elementAttributes,
   type SectionId,
   audioProps,
   installCommands,
@@ -61,6 +62,15 @@ function sectionMarkdown(origin: string): Record<SectionId, string[]> {
     loader: [`## ${s.loader.title}`, s.loader.description, fence(usage.loader, "ts")],
     theming: [`## ${s.theming.title}`, s.theming.description, fence(usage.theming, "css"), fence(usage.themeScope), fence(usage.themeLight, "css")],
     api: [`## ${s.api.title}`, s.api.description, propsTable("VideoPlayer", videoProps), propsTable("AudioPlayer", audioProps)],
+    attributes: [
+      `## ${s.attributes.title}`,
+      s.attributes.description,
+      [
+        "| Attribute | Value | Description |",
+        "| --- | --- | --- |",
+        ...elementAttributes.map((a) => `| \`${a.name}\` | \`${a.type}\` | ${a.description} |`),
+      ].join("\n"),
+    ],
     parts: [
       `## ${s.parts.title}`,
       s.parts.description.replace(/(components\/\S+\.tsx)/, "`$1`"),
@@ -160,7 +170,7 @@ export function examplesMarkdown(origin: string): string {
 export function llmsIndex(origin: string): string {
   return [
     `# bobine`,
-    `> Drop-in video and audio players for React, distributed as a shadcn registry and as the bobinejs npm package.`,
+    `> Drop-in video and audio players for React and plain HTML, distributed as a shadcn registry and as the bobinejs npm package.`,
     WHEN_TO_USE,
     `## Docs`,
     [
