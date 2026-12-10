@@ -1,9 +1,8 @@
 import { Fragment } from "react"
 import type { Metadata } from "next"
-import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr"
 
 import { ChangelogText } from "@/components/site/changelog-text"
-import { ChangelogRelease } from "@/components/site/changelog-view"
+import { ChangelogRelease, type ReleaseStat } from "@/components/site/changelog-view"
 import { DocsMain } from "@/components/site/docs-main"
 import { changelog, plainText, type ChangelogBlock, type ChangelogGroup, type ChangelogVersion } from "@/lib/changelog"
 import { pageMetadata } from "@/lib/metadata"
@@ -41,29 +40,27 @@ function Block({ block }: { block: ChangelogBlock }) {
   }
 
   /**
-   * A table reads as one row per change: its name, then the remaining
-   * columns left to right with an arrow between them. The column names stay
-   * for screen readers.
+   * A table reads as one block per row: its name, then each remaining column
+   * on its own line under a small label, so no line depends on the width.
    */
   const [, ...columns] = block.head
   return (
     <div className="flex flex-col gap-5">
       {block.rows.map(([name, ...values]) => (
-        <div key={name} className="flex flex-col gap-1.5">
+        <div key={name} className="flex flex-col gap-2">
           <span className="text-action font-medium text-text-primary">
             <ChangelogText text={name} />
           </span>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-action text-pretty text-text-secondary">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5">
             {values.map((value, i) => (
               <Fragment key={columns[i]}>
-                {i > 0 && <ArrowRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-text-muted" />}
-                <span className="min-w-0">
-                  <span className="sr-only">{`${columns[i]}: `}</span>
+                <dt className="text-meta text-text-muted">{columns[i]}</dt>
+                <dd className="text-action text-pretty text-text-secondary">
                   <ChangelogText text={value} />
-                </span>
+                </dd>
               </Fragment>
             ))}
-          </div>
+          </dl>
         </div>
       ))}
     </div>
@@ -71,9 +68,11 @@ function Block({ block }: { block: ChangelogBlock }) {
 }
 
 /* "7 added" for a group that is one list, its title for anything else */
-function groupSummary(group: ChangelogGroup): string {
+function groupSummary(group: ChangelogGroup): ReleaseStat {
   const [only] = group.blocks
-  return group.blocks.length === 1 && only.type === "list" ? `${only.items.length} ${group.title.toLowerCase()}` : group.title
+  return group.blocks.length === 1 && only.type === "list"
+    ? { count: only.items.length, label: group.title.toLowerCase() }
+    : { count: null, label: group.title }
 }
 
 const parts = (version: string) => version.split(".").map(Number)
@@ -99,7 +98,7 @@ function firstChange(release: ChangelogVersion): string | null {
 
 export default function Page() {
   return (
-    <DocsMain current="/docs/changelog">
+    <DocsMain current="/docs/changelog" rail={false}>
       <header className="flex flex-col gap-3">
         <h1 className="text-title font-medium tracking-tight text-text-primary">{changelog.title}</h1>
         <p className="text-body text-pretty text-text-secondary">
@@ -108,17 +107,18 @@ export default function Page() {
       </header>
 
       <div className="flex flex-col divide-y divide-stroke-soft overflow-hidden rounded-2xl bg-surface shadow-frame">
-        {changelog.versions.map((release) => {
-          const preview = release.intro ?? firstChange(release)
+        {changelog.versions.map((release, index) => {
+          const preview = release.intro ? null : firstChange(release)
           return (
             <ChangelogRelease
               key={release.id}
               id={release.id}
               version={release.version}
               badge={badgeFor(release.version)}
+              intro={release.intro && <ChangelogText text={release.intro} />}
               preview={preview && <ChangelogText text={preview} />}
-              previewIsIntro={release.intro !== null}
               summary={release.groups.map(groupSummary)}
+              defaultOpen={index === 0}
             >
               {release.groups.length > 0 && (
                 <div className="flex flex-col gap-8 px-5 pt-2 pb-6">
