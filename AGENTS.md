@@ -10,10 +10,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # bobine
 
-Drop-in media players for React, distributed as a shadcn registry and as the
-`bobinejs` package on npm. `app/page.tsx` is the landing page. The docs are three
-pages under `app/docs/` (Getting started, Guides, Reference) sharing
-`app/docs/layout.tsx`.
+Drop-in media players for React and plain HTML, distributed as a shadcn
+registry and as the `bobinejs` package on npm. `app/page.tsx` is the landing
+page. The docs are five pages under `app/docs/` (Getting started, Guides,
+Reference, Examples, Changelog) sharing `app/docs/layout.tsx`.
 
 This file is the one source of project rules for every coding agent.
 `CLAUDE.md` only imports it, so edit the rules here and nowhere else. The
@@ -254,13 +254,19 @@ paragraphs, `-` lists, pipe tables, inline code and links. Text between a
 renders as the section description. The build fails otherwise.
 
 Releases render as rows in one card (`components/site/changelog-view.tsx`),
-not through `Section`. Each row is still a `section[id]` with its version in
-`h2 > span`, so the rail lists it. A closed row shows its intro, or its first
-change on one line, and a count per group. The whole row head toggles it:
+not through `Section`, and the page has no "On this page" rail
+(`DocsMain rail={false}`). Each row is a `section[id]` with its version in an
+`h2`, so a hash link still lands on it. Each row head shows the version and a
+count per group on one line (the counts wrap under the version on phones),
+then the intro, in the same place open and closed. A closed
+release with no intro also shows its first change on one line, last in the
+head. Opening replaces that line with the full notes, so nothing above moves
+and the truncated line never shows beside the notes. The whole row head toggles it:
 the trigger's `after:` box covers the head. The badge compares each version
 with `packages/bobine/package.json`: equal is Latest, higher is Unreleased.
-Every row starts closed. A hash link to a release opens it. Closed notes
-use `hidden="until-found"`, so find in page still reaches them.
+The newest release starts open and every other row starts closed. A hash
+link to a release opens it. Closed notes use `hidden="until-found"`, so find
+in page still reaches them.
 
 ## Agent readiness
 
